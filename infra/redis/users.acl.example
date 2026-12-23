@@ -1,0 +1,6 @@
+# SEC-15: Least-privilege Redis 7 ACL template for BloodLink Ethiopia
+# Copy to infra/redis/users.acl (chmod 0600, gitignored), replace <STRONG_PASSWORD>,
+# and pass `--aclfile /etc/redis/users.acl` in production Redis configuration.
+
+user default off
+user bloodlink_app on ><STRONG_PASSWORD> ~rl:* &bloodlink:* +ping +incr +pexpire +publish +subscribe +unsubscribe +psubscribe +punsubscribe -@dangerous -@admin

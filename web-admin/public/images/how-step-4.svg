@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="Save lives privately">
+  <rect width="120" height="120" rx="24" fill="#fef2f2"/>
+  <path d="M60 18 L94 32 V60 C94 82 78 96 60 104 C42 96 26 82 26 60 V32 Z" fill="#ffffff" stroke="#b91c1c" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M60 44 C54 37 42 40 42 50 C42 62 60 74 60 74 C60 74 78 62 78 50 C78 40 66 37 60 44Z" fill="#b91c1c"/>
+</svg>

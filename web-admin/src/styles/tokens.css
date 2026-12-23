@@ -1,0 +1,195 @@
+/* BloodLink Ethiopia — Centralized Semantic Design Tokens (v2.1: Light / Dark / System) */
+:root {
+  /* Light Theme Brand & Semantic Palette */
+  --color-primary: #d62839;
+  --color-primary-hover: #b81f2e;
+  --color-primary-dark: #a61e2d;
+  --color-primary-soft: #fdeef0;
+  --color-primary-border: #f5c2c7;
+  --color-navy: #172b4d;
+  --color-navy-soft: #eaf0f8;
+
+  /* Semantic Status (always paired with text/icon, never color alone) */
+  --color-success: #16865b;
+  --color-success-soft: #e8f6f0;
+  --color-warning: #c57c16;
+  --color-warning-accent: #e9a23b;
+  --color-warning-soft: #fef6e7;
+  --color-danger: #dc3545;
+  --color-danger-soft: #fdecef;
+  --color-info: #1d4ed8;
+  --color-info-soft: #edf3ff;
+
+  /* Surfaces & Text */
+  --bg-page: #f5f7fb;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #ffffff;
+  --bg-subtle: #eef2f7;
+  --bg-header: rgba(255, 255, 255, 0.92);
+  --bg-footer: #172b4d;
+  --text-primary: #182230;
+  --text-secondary: #667085;
+  --text-muted: #7b8498;
+  --text-inverse: #ffffff;
+  --border-color: #e6eaf0;
+  --border-strong: #cdd5e3;
+
+  /* Typography */
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', 'Noto Sans Ethiopic', Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Spacing Scale */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+
+  /* Radii & Shadows */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-pill: 999px;
+
+  --shadow-sm: 0 1px 2px rgba(23, 43, 77, 0.05);
+  --shadow-md: 0 6px 18px rgba(23, 43, 77, 0.07);
+  --shadow-lg: 0 16px 36px rgba(23, 43, 77, 0.12);
+
+  /* Animation Durations */
+  --duration-fast: 140ms;
+  --duration-normal: 220ms;
+
+  /* Layout & Breakpoints */
+  --container-max: 1240px;
+  --header-height: 70px;
+  --sidebar-width: 264px;
+  --sidebar-collapsed-width: 78px;
+}
+
+[data-theme='dark'] {
+  /* Dark Theme Brand & Semantic Palette */
+  --color-primary: #f05260;
+  --color-primary-hover: #f46b77;
+  --color-primary-dark: #54212b;
+  --color-primary-soft: #54212b;
+  --color-primary-border: #7c303e;
+  --color-navy: #e5ecf7;
+  --color-navy-soft: #222b39;
+
+  --color-success: #42c994;
+  --color-success-soft: rgba(66, 201, 148, 0.18);
+  --color-warning: #f5be57;
+  --color-warning-accent: #f5be57;
+  --color-warning-soft: rgba(245, 190, 87, 0.18);
+  --color-danger: #ff6b75;
+  --color-danger-soft: rgba(255, 107, 117, 0.18);
+  --color-info: #6ea8fe;
+  --color-info-soft: rgba(110, 168, 254, 0.18);
+
+  --bg-page: #10141d;
+  --bg-surface: #191f2b;
+  --bg-surface-elevated: #222b39;
+  --bg-subtle: #222b39;
+  --bg-header: rgba(25, 31, 43, 0.92);
+  --bg-footer: #0b0e15;
+  --text-primary: #f4f6fa;
+  --text-secondary: #a6b0c0;
+  --text-muted: #8894a8;
+  --border-color: #303b4d;
+  --border-strong: #415068;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.38);
+  --shadow-lg: 0 16px 36px rgba(0, 0, 0, 0.5);
+}
+
+/* Smooth theme transition */
+body,
+.card,
+.dash-sidebar,
+.dash-topbar,
+.table-wrap {
+  transition: background-color var(--duration-normal) ease, border-color var(--duration-normal) ease, color var(--duration-normal) ease;
+}
+
+/* Skeleton shimmer */
+@keyframes bl-shimmer {
+  0% { opacity: 0.55; }
+  50% { opacity: 1; }
+  100% { opacity: 0.55; }
+}
+.skeleton-line {
+  height: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  animation: bl-shimmer 1.4s ease-in-out infinite;
+}
+.skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Collapsible Desktop Sidebar */
+.dash-shell.collapsed {
+  grid-template-columns: var(--sidebar-collapsed-width) 1fr;
+}
+.dash-sidebar.collapsed {
+  padding-left: var(--space-2);
+  padding-right: var(--space-2);
+  align-items: center;
+}
+.dash-sidebar.collapsed .dash-nav-label,
+.dash-sidebar.collapsed .dash-brand-text,
+.dash-sidebar.collapsed .dash-user-meta {
+  display: none;
+}
+.dash-sidebar.collapsed .dash-nav-btn {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+.collapse-btn {
+  display: inline-flex;
+}
+@media (max-width: 920px) {
+  .dash-shell.collapsed {
+    grid-template-columns: 1fr;
+  }
+  .collapse-btn {
+    display: none;
+  }
+}
+
+/* Segmented Theme Selector */
+.theme-seg {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-pill);
+  padding: 2px;
+  gap: 2px;
+}
+.theme-seg button {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.3rem 0.6rem;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) ease, color var(--duration-fast) ease;
+}
+.theme-seg button.active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+}

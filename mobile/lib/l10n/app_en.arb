@@ -1,0 +1,23 @@
+{
+  "@@locale": "en",
+  "appTitle": "BloodLink Ethiopia",
+  "loginPhoneHint": "+2519XXXXXXXX",
+  "sendOtp": "Send OTP",
+  "verifyOtp": "Verify & Sign In",
+  "donorCardTitle": "Offline QR Donor Card",
+  "unverifiedBloodType": "Self-reported (Unverified)",
+  "selfScreening": "Self-Screening",
+  "appointments": "Appointments",
+  "bookAppointment": "Book Appointment",
+  "cancelAppointment": "Cancel",
+  "historyAndBadges": "History & Badges",
+  "downloadCertificate": "Download PDF Certificate",
+  "offlineQueueBanner": "{count} action(s) queued offline — will sync automatically.",
+  "pdppRights": "Privacy & PDPP Rights (Proc. 1321/2024)",
+  "exportMyData": "Export My Data (JSON)",
+  "deleteMyAccount": "Request Account Erasure",
+  "privateCounselingNotice": "Please visit your blood bank privately for a confidential follow-up consultation.",
+  "staffQrCheckIn": "QR Donor Check-In",
+  "switchLanguage": "አማርኛ / English",
+  "ethiopianCalendarToggle": "Show Ethiopian Calendar"
+}

@@ -1,0 +1,10 @@
+gradle-wrapper-version=8.3
+*.jar
+/local.properties
+/.gradle
+/captures
+/gradlew
+/gradlew.bat
+/app/release
+/app/debug
+/app/profile

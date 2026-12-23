@@ -1,0 +1,449 @@
+openapi: 3.1.0
+info:
+  title: BloodLink Ethiopia REST API
+  version: 1.0.0
+  description: >
+    Blood Donation Management System API for Ethiopia.
+    Supports Phone + SMS OTP auth (15 min access / 30 day refresh JWT),
+    configurable EligibilityService, lookup-table MatchingService (10km urban / 50km rural),
+    FEFO Blood Unit inventory lifecycle, mobile drives, privacy-first TTI notifications,
+    Amharic/English localization (Gregorian UTC storage), optional Fayda sandbox adapter,
+    and PDPP Proclamation No. 1321/2024 data rights.
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Local development / E2E server
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      summary: Service health check
+      security: []
+      responses:
+        '200':
+          description: Healthy
+
+  /auth/otp/request:
+    post:
+      summary: Request SMS OTP for Ethiopian phone number (+2519/+2517)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string, example: "+251911100001" }
+                purpose: { type: string, enum: [LOGIN, REGISTER], default: LOGIN }
+      responses:
+        '200':
+          description: OTP queued via SMS gateway (mock returns devOtp only outside production)
+
+  /auth/otp/verify:
+    post:
+      summary: Verify SMS OTP and issue JWT pair (15m access / 30d refresh)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, otp]
+              properties:
+                phone: { type: string, example: "+251911100001" }
+                otp: { type: string, example: "123456" }
+                deviceId: { type: string }
+      responses:
+        '200':
+          description: Authenticated with accessToken (900s) and refreshToken (30d)
+
+  /auth/refresh:
+    post:
+      summary: Rotate refresh token and issue new JWT pair
+      security: []
+      responses:
+        '200':
+          description: New access/refresh token pair
+
+  /auth/fayda/verify:
+    post:
+      summary: Optional Fayda National ID sandbox/mock verification
+      responses:
+        '200':
+          description: Returns hashed verification reference (never raw FAN)
+
+  /donors/register:
+    post:
+      summary: Register donor profile (self-reported blood type stays UNVERIFIED until lab confirms)
+      responses:
+        '201':
+          description: Donor registered with signed offline QR card payload
+
+  /donors/{donorId}/screenings:
+    post:
+      summary: Submit self-screening questionnaire & evaluate EligibilityService
+      parameters:
+        - in: path
+          name: donorId
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Eligibility verdict (ELIGIBLE, TEMPORARILY_DEFERRED, PERMANENTLY_DEFERRED, UNKNOWN)
+
+  /donors/{donorId}/qr-card:
+    get:
+      summary: Retrieve signed offline QR donor card payload (no TTI or patient PII)
+      parameters:
+        - in: path
+          name: donorId
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Signed compact QR token
+
+  /donors/{donorId}/badges:
+    get:
+      summary: List earned milestone badges (1, 5, 10, 25, 50) and certificate metadata
+      parameters:
+        - in: path
+          name: donorId
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Badges and certificate payload
+
+  /appointments:
+    post:
+      summary: Book donation appointment (idempotency-key supported for offline queue)
+      responses:
+        '201':
+          description: Appointment created
+  /appointments/{id}/cancel:
+    post:
+      summary: Cancel appointment
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Cancelled
+  /appointments/check-in:
+    post:
+      summary: Staff QR check-in endpoint
+      responses:
+        '200':
+          description: Donor checked in
+
+  /drives:
+    get:
+      summary: List mobile blood drives
+      responses:
+        '200':
+          description: Drive list with localized titles and EC display dates
+    post:
+      summary: Create mobile blood drive (BLOOD_BANK_ADMIN / SYSTEM_ADMIN)
+      responses:
+        '201':
+          description: Drive created
+
+  /eligibility-rules:
+    get:
+      summary: Get active configurable eligibility rules
+      responses:
+        '200':
+          description: Rules object
+    put:
+      summary: Update configurable eligibility rules (creates new active version)
+      responses:
+        '200':
+          description: New active rule version
+
+  /requests:
+    get:
+      summary: List blood requests with live fulfillment progress
+      responses:
+        '200':
+          description: Requests with unitsRequested, unitsReserved, unitsIssued, progressPercent
+    post:
+      summary: Create hospital blood request (CRITICAL, URGENT, ROUTINE; patientRefCode only)
+      responses:
+        '201':
+          description: Created blood request
+
+  /requests/{id}/match:
+    post:
+      summary: Run MatchingService (lookup table + 10km/50km radius + 72h anti-fatigue + wave notifications)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Matched donors grouped into notification waves + compatible FEFO units
+
+  /inventory/units:
+    get:
+      summary: List blood units ordered by FEFO (expires_at ASC)
+      responses:
+        '200':
+          description: Units with expiry alert flags (3d RBC / 1d Platelets)
+    post:
+      summary: Collect new blood unit (starts in COLLECTED status)
+      responses:
+        '201':
+          description: Unit created
+
+  /inventory/units/{id}/transition:
+    post:
+      summary: Transition unit lifecycle state (enforces TTI NEGATIVE gate before AVAILABLE)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Updated unit state
+
+  /inventory/units/{id}/tti:
+    post:
+      summary: Record Lab TTI result; REACTIVE auto-discards unit & dispatches private counseling notice
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: TTI recorded with privacy-safe notification status
+
+  /inventory/alerts/expiring:
+    get:
+      summary: Expiry alerts (3 days RBC/Whole Blood, 1 day Platelets)
+      responses:
+        '200':
+          description: Expiring units
+
+  /pdpp/me/export:
+    get:
+      summary: PDPP Proclamation No. 1321/2024 personal data export (JSON)
+      responses:
+        '200':
+          description: Machine-readable export of donor's own data
+
+  /pdpp/me/delete:
+    post:
+      summary: PDPP Proclamation No. 1321/2024 deletion / anonymization request
+      responses:
+        '202':
+          description: Anonymization executed while preserving anonymized medical audit trail
+
+  /sync/batch:
+    post:
+      summary: Idempotent replay of mobile offline queue actions (deduplicated by idempotencyKey)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actions]
+              properties:
+                actions:
+                  type: array
+                  items:
+                    type: object
+                    required: [idempotencyKey, method, path]
+                    properties:
+                      idempotencyKey: { type: string }
+                      method: { type: string, example: "POST" }
+                      path: { type: string, example: "/appointments" }
+                      body: { type: object }
+      responses:
+        '200':
+          description: Per-action sync outcome with deduplicated flags
+
+  /public/overview:
+    get:
+      summary: Public homepage live statistics, campaigns, facilities, and settings
+      security: []
+      responses:
+        '200':
+          description: Real database-derived snapshot
+
+  /public/compatibility:
+    get:
+      summary: Public ABO/Rh compatibility lookup table summary
+      security: []
+      responses:
+        '200':
+          description: Compatibility matrix
+
+  /contact:
+    post:
+      summary: Submit public Contact Us message (validated & rate-limited)
+      security: []
+      responses:
+        '201':
+          description: Persisted contact message
+
+  /auth/register:
+    post:
+      summary: Public registration (DONOR, REQUESTER, VOLUNTEER only — rejects privileged roles)
+      security: []
+      responses:
+        '201':
+          description: Registered with JWT pair
+        '403':
+          description: Forbidden role escalation attempt
+
+  /auth/login:
+    post:
+      summary: Email/Phone + Password login (scrypt verified)
+      security: []
+      responses:
+        '200':
+          description: Authenticated with JWT pair
+
+  /auth/forgot-password:
+    post:
+      summary: Initiate password reset (enumeration-safe)
+      security: []
+      responses:
+        '200':
+          description: Reset instruction issued
+
+  /auth/reset-password:
+    post:
+      summary: Complete password reset with hashed token
+      security: []
+      responses:
+        '200':
+          description: Password updated
+
+  /admin/users:
+    get:
+      summary: List users (SUPER_ADMIN / ADMIN / facility-scoped HOSPITAL_ADMIN)
+      responses:
+        '200':
+          description: Sanitized user list
+
+  /admin/settings:
+    get:
+      summary: Read system settings (SUPER_ADMIN only)
+      responses:
+        '200':
+          description: Settings object
+    put:
+      summary: Update system settings (SUPER_ADMIN only)
+      responses:
+        '200':
+          description: Updated settings
+
+  /campaigns/{id}/volunteer:
+    post:
+      summary: Register authenticated user as volunteer for a campaign
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '201':
+          description: Volunteer registered
+
+  /notifications:
+    get:
+      summary: List user and role-scoped privacy-safe notifications with unread count
+      responses:
+        '200':
+          description: Notifications list and unreadCount
+
+  /notifications/{id}/read:
+    patch:
+      summary: Mark a single notification as read for the authenticated user
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Updated notification and unreadCount
+
+  /notifications/read-all:
+    patch:
+      summary: Mark all visible notifications as read for the authenticated user
+      responses:
+        '200':
+          description: Updated count and unreadCount 0
+
+  /auth/change-password:
+    post:
+      summary: Change current user password (verifies current scrypt hash, enforces strength, revokes old refresh tokens)
+      responses:
+        '200':
+          description: Password changed and refresh tokens revoked
+
+  /profile/avatar:
+    patch:
+      summary: Upload profile avatar (PNG/JPG/WEBP base64, max 2MB)
+      responses:
+        '200':
+          description: Updated user profile with avatarUrl
+    delete:
+      summary: Remove profile avatar
+      responses:
+        '200':
+          description: Avatar removed
+
+  /alerts/rare-blood:
+    get:
+      summary: List live rare blood (O-, AB-, B-) low-stock and critical request alerts
+      responses:
+        '200':
+          description: Active rare blood alerts
+
+  /reports/summary:
+    get:
+      summary: Anonymized operational report summary (date range & facility filter, no patient names or raw TTI)
+      responses:
+        '200':
+          description: Filtered report totals and rows
+
+  /reports/export:
+    get:
+      summary: Download PDPP-compliant CSV report (requests, inventory, donations, or audit)
+      responses:
+        '200':
+          description: text/csv attachment
+
+  /calendar/convert:
+    get:
+      summary: Convert Gregorian UTC ISO date to Ethiopian calendar display string
+      security: []
+      parameters:
+        - in: query
+          name: iso
+          required: true
+          schema: { type: string, example: "2026-09-11T00:00:00Z" }
+      responses:
+        '200':
+          description: Ethiopian year, month, day, Amharic and English labels
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

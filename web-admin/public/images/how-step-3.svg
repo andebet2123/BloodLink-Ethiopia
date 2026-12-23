@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="Lab screening and FEFO supply">
+  <rect width="120" height="120" rx="24" fill="#fef2f2"/>
+  <path d="M46 24 H74 M52 24 V50 L32 88 C29 94 33 100 40 100 H80 C87 100 91 94 88 88 L68 50 V24" fill="#ffffff" stroke="#b91c1c" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M42 74 H78 L86 90 C87 93 84 96 80 96 H40 C36 96 33 93 34 90 Z" fill="#b91c1c" fill-opacity="0.88"/>
+  <circle cx="52" cy="84" r="3" fill="#ffffff"/>
+  <circle cx="67" cy="82" r="4" fill="#ffffff"/>
+</svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="533" viewBox="0 0 800 533" role="img" aria-label="BloodLink Ethiopia">
+  <rect width="800" height="533" fill="#EEF2F7"/>
+  <circle cx="400" cy="235" r="72" fill="#FDEEF0"/>
+  <path d="M400 185c-4 0-7 2-9 6-14 25-44 61-44 91 0 31 24 55 53 55s53-24 53-55c0-30-30-66-44-91-2-4-5-6-9-6z" fill="#D62839"/>
+  <text x="400" y="365" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="24" font-weight="700" fill="#172B4D">BloodLink Ethiopia</text>
+  <text x="400" y="396" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="14" fill="#667085">Voluntary Blood Donation Network</text>
+</svg>

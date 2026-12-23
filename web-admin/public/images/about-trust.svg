@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 320" role="img" aria-label="BloodLink Ethiopia Trust and Privacy">
+  <defs>
+    <linearGradient id="abBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#991b1b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <rect width="560" height="320" rx="24" fill="url(#abBg)"/>
+  <circle cx="440" cy="80" r="90" fill="#ffffff" fill-opacity="0.06"/>
+  <path d="M280 54 L362 86 V154 C362 210 325 246 280 266 C235 246 198 210 198 154 V86 Z" fill="#ffffff" fill-opacity="0.14" stroke="#ffffff" stroke-opacity="0.7" stroke-width="3"/>
+  <path d="M280 100 C262 128 242 148 242 174 C242 197 259 214 280 214 C301 214 318 197 318 174 C318 148 298 128 280 100Z" fill="#ffffff"/>
+  <path d="M266 174 L276 184 L296 162" fill="none" stroke="#b91c1c" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="280" y="294" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#fecaca" text-anchor="middle">PDPP Proc. 1321/2024 • Safe • Bilingual • Accessible</text>
+</svg>

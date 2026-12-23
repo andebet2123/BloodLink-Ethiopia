@@ -1,0 +1,715 @@
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  Delete,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  Inject,
+  NotFoundException,
+  Patch,
+  Post,
+  Req,
+  Res,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import type { Request, Response } from 'express';
+import crypto from 'node:crypto';
+import type pg from 'pg';
+import {
+  AuthTokenService,
+  FaydaMockService,
+  PUBLIC_REGISTERABLE_ROLES,
+  hashPassword,
+  hmacSha256Hex,
+  isValidEthiopianPhone,
+  sha256Hex,
+  validatePasswordStrength,
+  verifyPassword,
+} from '../core/auth-and-security.mjs';
+import {
+  ChangePasswordDto,
+  DisableMfaDto,
+  ForgotPasswordDto,
+  LoginDto,
+  LogoutDto,
+  RefreshDto,
+  RegisterDto,
+  RequestOtpDto,
+  ResetPasswordDto,
+  VerifyMfaDto,
+  VerifyOtpDto,
+} from '../dto/security.dto.js';
+import {
+  buildOtpAuthUri,
+  decryptMfaSecret,
+  encryptMfaSecret,
+  generateRecoveryCodes,
+  generateTotpSecret,
+  hashRecoveryCode,
+  verifyTotpCode,
+} from '../core/totp.mjs';
+import { DatabaseService } from '../infrastructure/database.service.js';
+import { RedisService } from '../infrastructure/redis.service.js';
+import { AuthGuardService, sanitizeUserRow } from '../infrastructure/auth-guard.service.js';
+
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+const AUTH_RATE_MAX = Number(process.env.AUTH_RATE_LIMIT_MAX || 60);
+const REFRESH_COOKIE_NAME = 'bl_refresh';
+
+function parseCookieHeader(header: string | undefined, name: string): string | null {
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq === -1) continue;
+    const key = part.slice(0, eq).trim();
+    if (key === name) return decodeURIComponent(part.slice(eq + 1).trim());
+  }
+  return null;
+}
+
+function setRefreshCookie(res: Response, refreshToken: string): void {
+  const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+  const attrs = [
+    `${REFRESH_COOKIE_NAME}=${encodeURIComponent(refreshToken)}`,
+    'HttpOnly',
+    'SameSite=Strict',
+    'Path=/api/v1/auth',
+    `Max-Age=${30 * 24 * 60 * 60}`,
+    ...(isProd ? ['Secure'] : []),
+  ];
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+function clearRefreshCookie(res: Response): void {
+  const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+  const attrs = [
+    `${REFRESH_COOKIE_NAME}=`,
+    'HttpOnly',
+    'SameSite=Strict',
+    'Path=/api/v1/auth',
+    'Max-Age=0',
+    ...(isProd ? ['Secure'] : []),
+  ];
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+@Controller()
+export class AuthController {
+  constructor(
+    @Inject(DatabaseService) private readonly db: DatabaseService,
+    @Inject(RedisService) private readonly redis: RedisService,
+    @Inject(AuthTokenService) private readonly tokens: AuthTokenService,
+    @Inject(FaydaMockService) private readonly fayda: FaydaMockService,
+    @Inject(AuthGuardService) private readonly auth: AuthGuardService,
+  ) {}
+
+  private async enforceLimit(bucket: string, key: string, max = AUTH_RATE_MAX, windowMs = 60_000): Promise<void> {
+    const check = await this.redis.checkRateLimit(bucket, key, max, windowMs);
+    if (!check.allowed) {
+      throw new BadRequestException(`Too many requests. Retry in ${check.retryAfterSeconds}s`);
+    }
+  }
+
+  private async issuePersistedTokenPair(
+    client: pg.PoolClient,
+    user: { id: string; role: string; phone: string },
+    deviceId: string,
+  ) {
+    const pair = this.tokens.issueTokenPair(user, deviceId);
+    const expiresAt = new Date(Date.now() + pair.refreshExpiresInSeconds * 1000).toISOString();
+    await client.query(
+      `INSERT INTO refresh_tokens (user_id, token_hash, device_id, expires_at)
+       VALUES ($1, $2, $3, $4)`,
+      [user.id, sha256Hex(pair.refreshToken), deviceId || 'api', expiresAt],
+    );
+    return pair;
+  }
+
+  @Post('auth/otp/request')
+  @HttpCode(200)
+  async requestOtp(@Req() req: Request, @Body() body: RequestOtpDto) {
+    await this.enforceLimit('auth-otp', req.ip || 'local');
+    const phone = String(body.phone || '').trim();
+    if (!isValidEthiopianPhone(phone)) {
+      throw new BadRequestException('Invalid Ethiopian phone number. Use +2519XXXXXXXX or +2517XXXXXXXX');
+    }
+    const purpose = ['LOGIN', 'REGISTER', 'STEP_UP'].includes(String(body.purpose || '').toUpperCase())
+      ? String(body.purpose).toUpperCase()
+      : 'LOGIN';
+    const otp = String(crypto.randomInt(100000, 999999));
+    const ttlSeconds = 300;
+    const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+
+    await this.db.query(
+      `INSERT INTO otp_challenges (phone, otp_hash, purpose, attempts, max_attempts, expires_at)
+       VALUES ($1, $2, $3, 0, 5, $4)`,
+      [phone, hmacSha256Hex(`${phone}:${otp}`), purpose, expiresAt],
+    );
+
+    const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+    return {
+      queued: true,
+      channel: isProd ? 'SMS' : 'MOCK_SMS',
+      expiresInSeconds: ttlSeconds,
+      ...(isProd ? {} : { devOtp: otp }),
+    };
+  }
+
+  @Post('auth/otp/verify')
+  @HttpCode(200)
+  async verifyOtp(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: VerifyOtpDto,
+  ) {
+    await this.enforceLimit('auth-otp-verify', req.ip || 'local');
+    const phone = String(body.phone || '').trim();
+    const otp = String(body.otp || '').trim();
+    if (!isValidEthiopianPhone(phone) || !otp) {
+      throw new BadRequestException('Valid Ethiopian phone and OTP code are required.');
+    }
+
+    const result = await this.db.withTransaction(async (client) => {
+      const chRes = await client.query(
+        `SELECT id, otp_hash, attempts, max_attempts, expires_at
+         FROM otp_challenges
+         WHERE phone = $1 AND consumed_at IS NULL
+         ORDER BY created_at DESC
+         LIMIT 1
+         FOR UPDATE`,
+        [phone],
+      );
+      if (chRes.rowCount === 0) throw new UnauthorizedException('No active OTP challenge');
+      const ch = chRes.rows[0];
+      if (new Date(ch.expires_at).getTime() <= Date.now()) throw new UnauthorizedException('OTP expired');
+      if (ch.attempts >= ch.max_attempts) throw new UnauthorizedException('OTP max attempts exceeded');
+
+      const expectedHash = hmacSha256Hex(`${phone}:${otp}`);
+      if (ch.otp_hash !== expectedHash) {
+        await client.query('UPDATE otp_challenges SET attempts = attempts + 1 WHERE id = $1', [ch.id]);
+        await this.auth.logAudit(null, 'FAILED_OTP_VERIFY', 'otp_challenges', ch.id, { phoneHash: sha256Hex(phone).slice(0, 16) }, client);
+        throw new UnauthorizedException('Invalid OTP code');
+      }
+      await client.query('UPDATE otp_challenges SET attempts = attempts + 1, consumed_at = NOW() WHERE id = $1', [ch.id]);
+
+      // Resolve existing user or create DONOR only — NEVER trust client-supplied role/userId.
+      let userRes = await client.query(
+        `SELECT id, full_name, email, phone, role, facility_id, assigned_facility_ids,
+                preferred_locale, preferred_calendar, is_active, fayda_verified, avatar_url, deleted_at
+         FROM users WHERE phone = $1`,
+        [phone],
+      );
+      if (userRes.rowCount === 0) {
+        userRes = await client.query(
+          `INSERT INTO users (phone, full_name, role, preferred_locale, preferred_calendar, is_active)
+           VALUES ($1, $1, 'DONOR', 'am', 'ETHIOPIAN', TRUE)
+           RETURNING id, full_name, email, phone, role, facility_id, assigned_facility_ids,
+                     preferred_locale, preferred_calendar, is_active, fayda_verified, avatar_url, deleted_at`,
+          [phone],
+        );
+      }
+      const user = sanitizeUserRow(userRes.rows[0]);
+      if (!user.isActive || user.deletedAt) throw new ForbiddenException('Account is deactivated.');
+
+      await client.query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [user.id]);
+      const pair = await this.issuePersistedTokenPair(client, user, body.deviceId || 'api');
+      await this.auth.logAudit(user, 'OTP_LOGIN', 'users', user.id, {}, client);
+      return { ...pair, user };
+    });
+    setRefreshCookie(res, result.refreshToken);
+    return result;
+  }
+
+  @Post('auth/register')
+  async register(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: RegisterDto,
+  ) {
+    await this.enforceLimit('auth-register', req.ip || 'local');
+    const requestedRole = String(body.role || 'DONOR').toUpperCase();
+    if (!PUBLIC_REGISTERABLE_ROLES.includes(requestedRole)) {
+      throw new ForbiddenException(`Public registration is restricted to ${PUBLIC_REGISTERABLE_ROLES.join(', ')}.`);
+    }
+    const fullName = String(body.fullName || '').trim();
+    const email = String(body.email || '').trim().toLowerCase();
+    const phone = String(body.phone || '').trim();
+    const password = String(body.password || '');
+
+    if (fullName.length < 2) throw new BadRequestException('Full name is required.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException('Valid email is required.');
+    if (!isValidEthiopianPhone(phone)) throw new BadRequestException('Valid Ethiopian phone (+2519/7XXXXXXXX) is required.');
+    // SEC-12: Enforce uniform strong password policy on registration
+    const strength = validatePasswordStrength(password);
+    if (!strength.valid) {
+      throw new BadRequestException('Password must be at least 8 characters and include a number and special character.');
+    }
+
+    const result = await this.db.withTransaction(async (client) => {
+      const existing = await client.query('SELECT id FROM users WHERE email = $1 OR phone = $2 LIMIT 1', [email, phone]);
+      if ((existing.rowCount ?? 0) > 0) {
+        throw new ConflictException('An account with this email or phone already exists.');
+      }
+      const userRes = await client.query(
+        `INSERT INTO users (full_name, email, phone, password_hash, role, preferred_locale, preferred_calendar, is_active)
+         VALUES ($1, $2, $3, $4, $5, $6, 'ETHIOPIAN', TRUE)
+         RETURNING id, full_name, email, phone, role, facility_id, assigned_facility_ids,
+                   preferred_locale, preferred_calendar, is_active, fayda_verified, avatar_url, deleted_at`,
+        [fullName, email, phone, hashPassword(password), requestedRole, body.preferredLocale === 'en' ? 'en' : 'am'],
+      );
+      const user = sanitizeUserRow(userRes.rows[0]);
+
+      if (requestedRole === 'DONOR') {
+        const donorCode = `BL-ET-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+        const qrPublicToken = `QR-${crypto.randomUUID().slice(0, 12)}`;
+        const dob = body.dateOfBirth || '1998-01-01';
+        const sex = body.sex === 'F' ? 'F' : 'M';
+        const selfBt = ['O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'].includes(String(body.selfReportedBloodType || ''))
+          ? String(body.selfReportedBloodType)
+          : 'UNKNOWN';
+        const area = body.homeAreaType === 'RURAL' ? 'RURAL' : 'URBAN';
+        await client.query(
+          `INSERT INTO donor_profiles (user_id, donor_code, full_name, date_of_birth, sex, weight_kg, self_reported_blood_type, verified_blood_type, blood_type_verified, deferral_status, home_area_type, qr_public_token)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, 'UNKNOWN', FALSE, 'UNKNOWN', $8, $9)`,
+          [user.id, donorCode, fullName, dob, sex, body.weightKg ? Number(body.weightKg) : null, selfBt, area, qrPublicToken],
+        );
+      }
+
+      const pair = await this.issuePersistedTokenPair(client, user, 'web');
+      await this.auth.logAudit(user, 'USER_REGISTERED', 'users', user.id, { role: user.role }, client);
+      return { ...pair, user };
+    });
+    setRefreshCookie(res, result.refreshToken);
+    return result;
+  }
+
+  @Post('auth/login')
+  @HttpCode(200)
+  async login(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Body() body: LoginDto,
+  ) {
+    await this.enforceLimit('auth-login', req.ip || 'local');
+    const identifier = String(body.identifier || body.email || body.phone || '').trim().toLowerCase();
+    const password = String(body.password || '');
+    if (!identifier || !password) throw new BadRequestException('Email/phone and password are required.');
+
+    // SEC-13: Per-account temporary lockout check (5 failed attempts / 15 min)
+    const lockoutMax = Number(process.env.LOGIN_LOCKOUT_MAX || 5);
+    const idHash = sha256Hex(identifier).slice(0, 24);
+    await this.enforceLimit('auth-login-account', idHash, Math.max(lockoutMax + 5, 10), 15 * 60_000);
+
+    const result = await this.db.withTransaction(async (client) => {
+      const resDb = await client.query(
+        `SELECT id, full_name, email, phone, password_hash, role, facility_id, assigned_facility_ids,
+                preferred_locale, preferred_calendar, is_active, fayda_verified, avatar_url, deleted_at,
+                mfa_enabled, mfa_secret_encrypted, mfa_recovery_hashes
+         FROM users
+         WHERE LOWER(email) = $1 OR phone = $2
+         LIMIT 1`,
+        [identifier, identifier],
+      );
+      if (resDb.rowCount === 0 || !resDb.rows[0].password_hash || !verifyPassword(password, resDb.rows[0].password_hash)) {
+        // SEC-13 + SEC-23: Track failed attempt and record non-sensitive audit entry
+        await this.redis.checkRateLimit('auth-login-fail', idHash, lockoutMax, 15 * 60_000);
+        await this.auth.logAudit(
+          resDb.rowCount ? { id: String(resDb.rows[0].id), role: String(resDb.rows[0].role) } : null,
+          'FAILED_LOGIN',
+          'users',
+          resDb.rowCount ? String(resDb.rows[0].id) : null,
+          { identifierHash: idHash },
+          client,
+        );
+        throw new UnauthorizedException('Invalid credentials.');
+      }
+      const row = resDb.rows[0];
+      const user = sanitizeUserRow(row);
+      if (!user.isActive || user.deletedAt) {
+        throw new ForbiddenException('Account is deactivated. Contact administrator.');
+      }
+
+      // SEC-18: Enforce TOTP MFA / single-use recovery code when enabled on the account
+      if (row.mfa_enabled) {
+        const candidate = String(body.mfaCode || '').trim();
+        if (!candidate) {
+          throw new UnauthorizedException('MFA code required.');
+        }
+        const secret = decryptMfaSecret(String(row.mfa_secret_encrypted || ''));
+        const totpOk = verifyTotpCode(secret, candidate, { window: 1 });
+        let recoveryUsed = false;
+        if (!totpOk) {
+          const recHash = hashRecoveryCode(candidate);
+          const hashes: string[] = Array.isArray(row.mfa_recovery_hashes) ? row.mfa_recovery_hashes : [];
+          if (hashes.includes(recHash)) {
+            recoveryUsed = true;
+            await client.query(
+              'UPDATE users SET mfa_recovery_hashes = array_remove(mfa_recovery_hashes, $1) WHERE id = $2',
+              [recHash, user.id],
+            );
+          } else {
+            await this.auth.logAudit(user, 'FAILED_MFA_LOGIN', 'users', user.id, {}, client);
+            throw new UnauthorizedException('Invalid MFA code.');
+          }
+        }
+        if (recoveryUsed) {
+          await this.auth.logAudit(user, 'MFA_RECOVERY_CODE_USED', 'users', user.id, {}, client);
+        }
+      } else if (
+        String(process.env.MFA_ENFORCE_ADMINS || '').toLowerCase() === 'true' &&
+        ['SUPER_ADMIN', 'SYSTEM_ADMIN', 'ADMIN'].includes(user.role)
+      ) {
+        throw new ForbiddenException('MFA enrollment is required for administrator accounts.');
+      }
+      await client.query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [user.id]);
+      const pair = await this.issuePersistedTokenPair(client, user, body.deviceId || 'web');
+      await this.auth.logAudit(user, 'USER_LOGIN', 'users', user.id, {}, client);
+      return { ...pair, user };
+    });
+    setRefreshCookie(res, result.refreshToken);
+    return result;
+  }
+
+  @Post('auth/logout')
+  @HttpCode(200)
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Body() body: LogoutDto) {
+    // SEC-13: Rate limit logout endpoint
+    await this.enforceLimit('auth-logout', req.ip || 'local');
+    const cookieToken = parseCookieHeader(req.headers.cookie as string | undefined, REFRESH_COOKIE_NAME);
+    const tokenToRevoke = body?.refreshToken || cookieToken;
+    if (tokenToRevoke) {
+      await this.db.query(
+        'UPDATE refresh_tokens SET revoked_at = NOW() WHERE token_hash = $1 AND revoked_at IS NULL',
+        [sha256Hex(tokenToRevoke)],
+      );
+    }
+    clearRefreshCookie(res);
+    return { loggedOut: true };
+  }
+
+  @Post('auth/refresh')
+  @HttpCode(200)
+  async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Body() body: RefreshDto) {
+    // SEC-13: Rate limit refresh token rotation
+    await this.enforceLimit('auth-refresh', req.ip || 'local');
+    const cookieToken = parseCookieHeader(req.headers.cookie as string | undefined, REFRESH_COOKIE_NAME);
+    const rawRefresh = body?.refreshToken || cookieToken || '';
+    if (!rawRefresh) throw new UnauthorizedException('Missing refresh token');
+    let claims: Record<string, any>;
+    try {
+      claims = this.tokens.verifyJwt(rawRefresh);
+    } catch (err) {
+      clearRefreshCookie(res);
+      throw new UnauthorizedException(err instanceof Error ? err.message : 'Invalid refresh token');
+    }
+    if (claims.type !== 'refresh') throw new UnauthorizedException('Not a refresh token');
+
+    const pair = await this.db.withTransaction(async (client) => {
+      const oldHash = sha256Hex(rawRefresh);
+      const tokRes = await client.query(
+        `SELECT id, user_id, device_id, expires_at, revoked_at
+         FROM refresh_tokens
+         WHERE token_hash = $1
+         FOR UPDATE`,
+        [oldHash],
+      );
+      if (tokRes.rowCount === 0 || tokRes.rows[0].revoked_at || new Date(tokRes.rows[0].expires_at).getTime() <= Date.now()) {
+        throw new UnauthorizedException('Refresh token revoked or unknown');
+      }
+      const userRes = await client.query(
+        `SELECT id, phone, role, is_active, deleted_at FROM users WHERE id = $1`,
+        [tokRes.rows[0].user_id],
+      );
+      if (userRes.rowCount === 0 || !userRes.rows[0].is_active || userRes.rows[0].deleted_at) {
+        throw new UnauthorizedException('Account inactive');
+      }
+      const user = userRes.rows[0];
+      const nextPair = this.tokens.issueTokenPair({ id: user.id, role: user.role, phone: user.phone }, tokRes.rows[0].device_id || 'api');
+      const expiresAt = new Date(Date.now() + nextPair.refreshExpiresInSeconds * 1000).toISOString();
+      const ins = await client.query(
+        `INSERT INTO refresh_tokens (user_id, token_hash, device_id, expires_at)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id`,
+        [user.id, sha256Hex(nextPair.refreshToken), tokRes.rows[0].device_id || 'api', expiresAt],
+      );
+      await client.query(
+        'UPDATE refresh_tokens SET revoked_at = NOW(), replaced_by_id = $1 WHERE id = $2',
+        [ins.rows[0].id, tokRes.rows[0].id],
+      );
+      return nextPair;
+    });
+    setRefreshCookie(res, pair.refreshToken);
+    return pair;
+  }
+
+  @Post('auth/change-password')
+  @HttpCode(200)
+  async changePassword(@Req() req: Request, @Body() body: ChangePasswordDto) {
+    const actor = await this.auth.authenticateRequest(req);
+    const currentPassword = String(body.currentPassword || '');
+    const newPassword = String(body.newPassword || '');
+
+    return this.db.withTransaction(async (client) => {
+      const res = await client.query('SELECT password_hash FROM users WHERE id = $1 FOR UPDATE', [actor.id]);
+      if (res.rowCount === 0) throw new NotFoundException('User not found.');
+      if (!res.rows[0].password_hash || !verifyPassword(currentPassword, res.rows[0].password_hash)) {
+        throw new UnauthorizedException('Current password is incorrect.');
+      }
+      const strength = validatePasswordStrength(newPassword);
+      if (!strength.valid) {
+        throw new BadRequestException('New password must be at least 8 characters and include a number and special character.');
+      }
+      if (currentPassword === newPassword) {
+        throw new BadRequestException('New password must differ from current password.');
+      }
+      await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hashPassword(newPassword), actor.id]);
+      const rev = await client.query(
+        'UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL',
+        [actor.id],
+      );
+      await this.auth.logAudit(actor, 'PASSWORD_CHANGED', 'users', actor.id, { revokedTokens: rev.rowCount ?? 0 }, client);
+      return { changed: true, revokedTokens: rev.rowCount ?? 0 };
+    });
+  }
+
+  @Post('auth/forgot-password')
+  @HttpCode(200)
+  async forgotPassword(@Req() req: Request, @Body() body: ForgotPasswordDto) {
+    await this.enforceLimit('auth-forgot', req.ip || 'local');
+    const email = String(body.email || '').trim().toLowerCase();
+    const res = await this.db.query('SELECT id FROM users WHERE LOWER(email) = $1 AND deleted_at IS NULL LIMIT 1', [email]);
+    let devResetToken: string | undefined;
+    if ((res.rowCount ?? 0) > 0) {
+      const rawToken = crypto.randomBytes(24).toString('hex');
+      const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+      // SEC-19: Keyed HMAC-SHA256 for password reset tokens
+      await this.db.query(
+        'INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, $3)',
+        [res.rows[0].id, hmacSha256Hex(rawToken), expiresAt],
+      );
+      devResetToken = rawToken;
+    }
+    const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+    return {
+      message: 'If an account matches that email, a password reset instruction has been issued.',
+      ...(!isProd && devResetToken ? { devResetToken } : {}),
+    };
+  }
+
+  @Post('auth/reset-password')
+  @HttpCode(200)
+  async resetPassword(@Req() req: Request, @Body() body: ResetPasswordDto) {
+    // SEC-13: Rate limit reset-password attempts
+    await this.enforceLimit('auth-reset', req.ip || 'local');
+    const newPassword = String(body.newPassword || '');
+    // SEC-12: Enforce uniform strong password policy
+    const strength = validatePasswordStrength(newPassword);
+    if (!strength.valid) {
+      throw new BadRequestException('New password must be at least 8 characters and include a number and special character.');
+    }
+
+    return this.db.withTransaction(async (client) => {
+      const tokHash = hmacSha256Hex(String(body.token || ''));
+      const res = await client.query(
+        `SELECT id, user_id, expires_at, consumed_at
+         FROM password_reset_tokens
+         WHERE token_hash = $1
+         FOR UPDATE`,
+        [tokHash],
+      );
+      if (res.rowCount === 0 || res.rows[0].consumed_at || new Date(res.rows[0].expires_at).getTime() <= Date.now()) {
+        await this.auth.logAudit(null, 'FAILED_PASSWORD_RESET', 'password_reset_tokens', null, { tokenHashPrefix: tokHash.slice(0, 12) }, client);
+        throw new BadRequestException('Invalid or expired reset token.');
+      }
+      const userId = String(res.rows[0].user_id);
+      await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hashPassword(newPassword), userId]);
+      await client.query('UPDATE password_reset_tokens SET consumed_at = NOW() WHERE id = $1', [res.rows[0].id]);
+      await client.query('UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL', [userId]);
+      await this.auth.logAudit({ id: userId, role: 'DONOR' }, 'PASSWORD_RESET', 'users', userId, {}, client);
+      return { reset: true };
+    });
+  }
+
+  @Post('auth/mfa/enroll')
+  @HttpCode(200)
+  async enrollMfa(@Req() req: Request) {
+    const actor = await this.auth.authenticateRequest(req);
+    this.auth.requireAnyRole(actor, ['SUPER_ADMIN', 'SYSTEM_ADMIN', 'ADMIN']);
+    const secret = generateTotpSecret();
+    const recoveryCodes = generateRecoveryCodes(8);
+    const recoveryHashes = recoveryCodes.map(hashRecoveryCode);
+    await this.db.query(
+      `UPDATE users
+       SET mfa_secret_encrypted = $1, mfa_recovery_hashes = $2, mfa_enabled = FALSE
+       WHERE id = $3`,
+      [encryptMfaSecret(secret), recoveryHashes, actor.id],
+    );
+    await this.auth.logAudit(actor, 'MFA_ENROLLMENT_STARTED', 'users', actor.id);
+    return {
+      secret,
+      otpauthUri: buildOtpAuthUri({ account: actor.email || actor.phone, secret }),
+      recoveryCodes,
+      message: 'Confirm enrollment by submitting a 6-digit TOTP code to POST /api/v1/auth/mfa/verify-enroll.',
+    };
+  }
+
+  @Post('auth/mfa/verify-enroll')
+  @HttpCode(200)
+  async verifyEnrollMfa(@Req() req: Request, @Body() body: VerifyMfaDto) {
+    const actor = await this.auth.authenticateRequest(req);
+    this.auth.requireAnyRole(actor, ['SUPER_ADMIN', 'SYSTEM_ADMIN', 'ADMIN']);
+    const res = await this.db.query('SELECT mfa_secret_encrypted FROM users WHERE id = $1', [actor.id]);
+    if (res.rowCount === 0 || !res.rows[0].mfa_secret_encrypted) {
+      throw new BadRequestException('No pending MFA enrollment found.');
+    }
+    const secret = decryptMfaSecret(String(res.rows[0].mfa_secret_encrypted));
+    if (!verifyTotpCode(secret, body.code, { window: 1 })) {
+      throw new UnauthorizedException('Invalid TOTP code.');
+    }
+    await this.db.query('UPDATE users SET mfa_enabled = TRUE, mfa_enrolled_at = NOW() WHERE id = $1', [actor.id]);
+    await this.auth.logAudit(actor, 'MFA_ENABLED', 'users', actor.id);
+    return { mfaEnabled: true };
+  }
+
+  @Post('auth/mfa/disable')
+  @HttpCode(200)
+  async disableMfa(@Req() req: Request, @Body() body: DisableMfaDto) {
+    const actor = await this.auth.authenticateRequest(req);
+    const res = await this.db.query(
+      'SELECT password_hash, mfa_enabled, mfa_secret_encrypted, mfa_recovery_hashes FROM users WHERE id = $1',
+      [actor.id],
+    );
+    if (res.rowCount === 0) throw new NotFoundException('User not found.');
+    const row = res.rows[0];
+    if (!row.password_hash || !verifyPassword(body.password, row.password_hash)) {
+      throw new UnauthorizedException('Password is incorrect.');
+    }
+    if (!row.mfa_enabled) return { mfaEnabled: false };
+    const secret = decryptMfaSecret(String(row.mfa_secret_encrypted || ''));
+    const recHash = hashRecoveryCode(body.code);
+    const hashes: string[] = Array.isArray(row.mfa_recovery_hashes) ? row.mfa_recovery_hashes : [];
+    if (!verifyTotpCode(secret, body.code, { window: 1 }) && !hashes.includes(recHash)) {
+      throw new UnauthorizedException('Invalid MFA code.');
+    }
+    await this.db.query(
+      `UPDATE users SET mfa_enabled = FALSE, mfa_secret_encrypted = NULL, mfa_recovery_hashes = ARRAY[]::TEXT[], mfa_enrolled_at = NULL
+       WHERE id = $1`,
+      [actor.id],
+    );
+    await this.auth.logAudit(actor, 'MFA_DISABLED', 'users', actor.id);
+    return { mfaEnabled: false };
+  }
+
+  @Post('auth/fayda/verify')
+  @HttpCode(200)
+  async verifyFayda(@Req() req: Request, @Body() body: { fan: string }) {
+    const actor = await this.auth.authenticateRequest(req);
+    const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+    const mode = String(process.env.FAYDA_MODE || 'sandbox').toLowerCase();
+    // SEC-01: Never use the sandbox mock to mark accounts verified in production.
+    if (isProd || mode !== 'sandbox') {
+      throw new ServiceUnavailableException('Fayda identity verification service is not enabled for this environment.');
+    }
+    const result = this.fayda.verifySandboxFan(body.fan);
+    if (!result.verified || !result.faydaRefHash) {
+      throw new BadRequestException(result.reason || 'Fayda verification failed.');
+    }
+    await this.db.query('UPDATE users SET fayda_verified = TRUE, fayda_ref_hash = $1 WHERE id = $2', [result.faydaRefHash, actor.id]);
+    await this.auth.logAudit(actor, 'FAYDA_SANDBOX_VERIFIED', 'users', actor.id, { provider: result.provider });
+    return result;
+  }
+
+  @Get('auth/me')
+  async me(@Req() req: Request) {
+    const user = await this.auth.authenticateRequest(req);
+    const donorRes = await this.db.query(
+      `SELECT user_id, donor_code, full_name, date_of_birth, sex, weight_kg, last_hemoglobin_gdl,
+              self_reported_blood_type, verified_blood_type, blood_type_verified, deferral_status,
+              deferral_reason_codes, deferred_until, last_donation_at, total_verified_donations,
+              home_area_type, qr_public_token, anonymised_at
+       FROM donor_profiles WHERE user_id = $1`,
+      [user.id],
+    );
+    const facRes = user.facilityId
+      ? await this.db.query(
+          `SELECT id, code, name, name_am, facility_type, area_type, region, city, address, contact_phone
+           FROM facilities WHERE id = $1`,
+          [user.facilityId],
+        )
+      : { rows: [] };
+    return { user, donor: donorRes.rows[0] || null, facility: facRes.rows[0] || null };
+  }
+
+  @Patch('profile')
+  async updateProfile(
+    @Req() req: Request,
+    @Body() body: { fullName?: string; preferredLocale?: string; preferredCalendar?: string },
+  ) {
+    const actor = await this.auth.authenticateRequest(req);
+    const sets: string[] = [];
+    const params: unknown[] = [];
+    if (body.fullName && String(body.fullName).trim().length >= 2) {
+      params.push(String(body.fullName).trim());
+      sets.push(`full_name = $${params.length}`);
+    }
+    if (body.preferredLocale && ['am', 'en', 'om', 'ti'].includes(body.preferredLocale)) {
+      params.push(body.preferredLocale);
+      sets.push(`preferred_locale = $${params.length}`);
+    }
+    if (body.preferredCalendar && ['GREGORIAN', 'ETHIOPIAN'].includes(body.preferredCalendar)) {
+      params.push(body.preferredCalendar);
+      sets.push(`preferred_calendar = $${params.length}`);
+    }
+    if (sets.length > 0) {
+      params.push(actor.id);
+      const res = await this.db.query(
+        `UPDATE users SET ${sets.join(', ')} WHERE id = $${params.length}
+         RETURNING id, full_name, email, phone, role, facility_id, assigned_facility_ids,
+                   preferred_locale, preferred_calendar, is_active, fayda_verified, avatar_url, deleted_at`,
+        params,
+      );
+      await this.auth.logAudit(actor, 'PROFILE_UPDATED', 'users', actor.id);
+      return { user: sanitizeUserRow(res.rows[0]) };
+    }
+    return { user: actor };
+  }
+
+  @Patch('profile/avatar')
+  async uploadAvatar(@Req() req: Request, @Body() body: { avatarDataUrl: string }) {
+    const actor = await this.auth.authenticateRequest(req);
+    const dataUrl = String(body.avatarDataUrl || '');
+    const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/);
+    if (!match) {
+      throw new BadRequestException('Avatar must be a valid PNG, JPG, or WEBP base64 image.');
+    }
+    const rawBytes = Buffer.from(match[2], 'base64').length;
+    if (rawBytes === 0 || rawBytes > MAX_AVATAR_BYTES) {
+      throw new BadRequestException('Avatar file size must be 2 MB or less.');
+    }
+    const res = await this.db.query(
+      `UPDATE users SET avatar_url = $1 WHERE id = $2
+       RETURNING id, full_name, email, phone, role, facility_id, assigned_facility_ids,
+                 preferred_locale, preferred_calendar, is_active, fayda_verified, avatar_url, deleted_at`,
+      [dataUrl, actor.id],
+    );
+    await this.auth.logAudit(actor, 'PROFILE_AVATAR_UPDATED', 'users', actor.id, { mime: `image/${match[1]}`, bytes: rawBytes });
+    return { user: sanitizeUserRow(res.rows[0]), bytes: rawBytes };
+  }
+
+  @Delete('profile/avatar')
+  async removeAvatar(@Req() req: Request) {
+    const actor = await this.auth.authenticateRequest(req);
+    const res = await this.db.query(
+      `UPDATE users SET avatar_url = NULL WHERE id = $1
+       RETURNING id, full_name, email, phone, role, facility_id, assigned_facility_ids,
+                 preferred_locale, preferred_calendar, is_active, fayda_verified, avatar_url, deleted_at`,
+      [actor.id],
+    );
+    await this.auth.logAudit(actor, 'PROFILE_AVATAR_REMOVED', 'users', actor.id);
+    return { user: sanitizeUserRow(res.rows[0]) };
+  }
+}

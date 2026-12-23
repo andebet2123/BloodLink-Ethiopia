@@ -1,0 +1,133 @@
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: bloodlink-postgis
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-bloodlink}
+      POSTGRES_USER: ${POSTGRES_USER:-bloodlink}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bloodlink_dev_pass}
+      TZ: UTC
+    # Bound to localhost only for local development (NEVER exposed publicly)
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../backend/db/migrations/001_init_schema.sql:/docker-entrypoint-initdb.d/01_init_schema.sql:ro
+      - ../backend/db/migrations/002_platform_expansion.sql:/docker-entrypoint-initdb.d/02_platform_expansion.sql:ro
+      - ../backend/db/migrations/003_hierarchical_rbac_payments_alerts.sql:/docker-entrypoint-initdb.d/03_hierarchical_rbac_payments_alerts.sql:ro
+      - ../backend/db/migrations/004_notifications_and_sync_persistence.sql:/docker-entrypoint-initdb.d/04_notifications_and_sync_persistence.sql:ro
+      - ../backend/db/migrations/005_payment_webhook_events.sql:/docker-entrypoint-initdb.d/05_payment_webhook_events.sql:ro
+      - ../backend/db/migrations/006_db_security_rls.sql:/docker-entrypoint-initdb.d/06_db_security_rls.sql:ro
+      - ../backend/db/seeds/001_seed_data.sql:/docker-entrypoint-initdb.d/07_seed_data.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-bloodlink} -d ${POSTGRES_DB:-bloodlink}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  redis:
+    image: redis:7-alpine
+    container_name: bloodlink-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    # Bound to localhost only (non-authoritative cache/rate-limit store)
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: bloodlink-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-bloodlink}:${POSTGRES_PASSWORD:-bloodlink_dev_pass}@postgres:5432/${POSTGRES_DB:-bloodlink}
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-dev-only-jwt-secret-replace-before-production-32chars}
+      QR_SECRET: ${QR_SECRET:-dev-only-qr-secret-replace-before-production-32chars}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-dev-only-webhook-secret-replace-in-prod-32c}
+      PAYMENT_MODE: ${PAYMENT_MODE:-sandbox}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173,http://localhost:8080}
+      SMS_PROVIDER: ${SMS_PROVIDER:-mock}
+      FAYDA_MODE: ${FAYDA_MODE:-sandbox}
+      FCM_ENABLED: ${FCM_ENABLED:-false}
+    ports:
+      - "127.0.0.1:3000:3000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  web-admin:
+    build:
+      context: ../web-admin
+      dockerfile: Dockerfile
+    container_name: bloodlink-web-admin
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - internal
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  pgdata:
+  redisdata:

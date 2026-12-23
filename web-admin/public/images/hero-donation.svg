@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-label="BloodLink Ethiopia Hero Illustration">
+  <defs>
+    <linearGradient id="bgCard" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="dropGrad" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#fecaca"/>
+    </linearGradient>
+  </defs>
+  <rect x="20" y="20" width="600" height="440" rx="32" fill="url(#bgCard)" stroke="#ffffff" stroke-opacity="0.28" stroke-width="2"/>
+  <circle cx="320" cy="220" r="145" fill="#ffffff" fill-opacity="0.10"/>
+  <circle cx="320" cy="220" r="105" fill="#ffffff" fill-opacity="0.14"/>
+  <!-- Shield + Blood Drop -->
+  <path d="M320 96 C290 150 245 190 245 245 C245 292 278 328 320 328 C362 328 395 292 395 245 C395 190 350 150 320 96Z" fill="url(#dropGrad)"/>
+  <path d="M300 242 H340 M320 222 V262" stroke="#b91c1c" stroke-width="14" stroke-linecap="round"/>
+  <!-- Heartbeat Pulse -->
+  <path d="M80 350 H210 L235 305 L265 390 L295 335 L320 350 H560" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.85"/>
+  <!-- Connection Nodes (Donor -> Blood Bank -> Hospital) -->
+  <g fill="#ffffff">
+    <circle cx="115" cy="145" r="28" fill-opacity="0.92"/>
+    <circle cx="525" cy="145" r="28" fill-opacity="0.92"/>
+    <circle cx="155" cy="285" r="22" fill-opacity="0.88"/>
+    <circle cx="485" cy="285" r="22" fill-opacity="0.88"/>
+  </g>
+  <g stroke="#b91c1c" stroke-width="3.5" fill="none" stroke-linecap="round">
+    <path d="M115 137 C110 132 103 135 103 142 C103 150 115 157 115 157 C115 157 127 150 127 142 C127 135 120 132 115 137Z" fill="#b91c1c" stroke="none"/>
+    <path d="M513 145 H537 M525 133 V157"/>
+    <rect x="145" y="275" width="20" height="20" rx="4"/>
+    <path d="M476 285 H494 M485 276 V294"/>
+  </g>
+  <path d="M143 152 L245 200 M497 152 L395 200 M177 280 L250 265 M463 280 L390 265" stroke="#ffffff" stroke-opacity="0.55" stroke-width="2.5" stroke-dasharray="6 6"/>
+  <rect x="195" y="398" width="250" height="32" rx="16" fill="#0f172a" fill-opacity="0.32"/>
+  <text x="320" y="419" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">1 Donation • Up to 3 Lives Saved</text>
+</svg>

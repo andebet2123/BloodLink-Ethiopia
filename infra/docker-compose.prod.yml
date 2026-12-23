@@ -1,0 +1,113 @@
+# Production Overlay — REQUIRES Docker Compose v2.24+ (for `!override` tag support)
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml config
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Requires a secure .env file (chmod 0600) with strong random secrets.
+services:
+  postgres:
+    ports: !override []
+    # Mount ONLY schema migrations in production (NEVER 001_seed_data.sql demo accounts!)
+    volumes: !override
+      - pgdata:/var/lib/postgresql/data
+      - ../backend/db/migrations/001_init_schema.sql:/docker-entrypoint-initdb.d/01_init_schema.sql:ro
+      - ../backend/db/migrations/002_platform_expansion.sql:/docker-entrypoint-initdb.d/02_platform_expansion.sql:ro
+      - ../backend/db/migrations/003_hierarchical_rbac_payments_alerts.sql:/docker-entrypoint-initdb.d/03_hierarchical_rbac_payments_alerts.sql:ro
+      - ../backend/db/migrations/004_notifications_and_sync_persistence.sql:/docker-entrypoint-initdb.d/04_notifications_and_sync_persistence.sql:ro
+      - ../backend/db/migrations/005_payment_webhook_events.sql:/docker-entrypoint-initdb.d/05_payment_webhook_events.sql:ro
+      - ../backend/db/migrations/006_db_security_rls.sql:/docker-entrypoint-initdb.d/06_db_security_rls.sql:ro
+      - ../backend/db/migrations/007_admin_totp_mfa.sql:/docker-entrypoint-initdb.d/07_admin_totp_mfa.sql:ro
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1G
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  redis:
+    ports: !override []
+    # SEC-15: Memory cap, eviction policy, and dangerous command disabling.
+    # For full ACL least-privilege, copy infra/redis/users.acl.example -> users.acl and add `--aclfile /etc/redis/users.acl`.
+    command:
+      [
+        "redis-server",
+        "--appendonly", "yes",
+        "--maxmemory", "256mb",
+        "--maxmemory-policy", "allkeys-lru",
+        "--rename-command", "FLUSHALL", "",
+        "--rename-command", "FLUSHDB", "",
+        "--rename-command", "CONFIG", "",
+        "--rename-command", "DEBUG", "",
+        "--rename-command", "EVAL", "",
+        "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD is required}"
+      ]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"${REDIS_PASSWORD}\" ping | grep -q PONG"]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  backend:
+    ports: !override []
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    environment:
+      NODE_ENV: production
+      REQUIRE_HTTPS: "true"
+      ENABLE_SWAGGER: "false"
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be >= 32 random chars}
+      QR_SECRET: ${QR_SECRET:?QR_SECRET must be >= 32 random chars}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?PAYMENT_WEBHOOK_SECRET must be >= 32 random chars}
+      PAYMENT_MODE: ${PAYMENT_MODE:-sandbox}
+      CORS_ORIGIN: ${CORS_ORIGIN:?CORS_ORIGIN explicit allowlist is required}
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "10" }
+
+  web-admin:
+    ports: !override
+      - "80:8080"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }

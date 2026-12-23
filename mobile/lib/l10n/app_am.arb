@@ -1,0 +1,23 @@
+{
+  "@@locale": "am",
+  "appTitle": "ብለድሊንክ ኢትዮጵያ",
+  "loginPhoneHint": "+2519XXXXXXXX",
+  "sendOtp": "የማረጋገጫ ኮድ ላክ",
+  "verifyOtp": "አረጋግጥ እና ግባ",
+  "donorCardTitle": "ከመስመር ውጭ የQR ለጋሽ ካርድ",
+  "unverifiedBloodType": "በራስ የተገለጸ (ያልተረጋገጠ)",
+  "selfScreening": "የራስ ብቁነት ምርመራ",
+  "appointments": "ቀጠሮዎች",
+  "bookAppointment": "ቀጠሮ ያዝ",
+  "cancelAppointment": "ሰርዝ",
+  "historyAndBadges": "ታሪክ እና ባጆች",
+  "downloadCertificate": "የPDF ምስክር ወረቀት አውርድ",
+  "offlineQueueBanner": "{count} ተግባር(ራት) ከመስመር ውጭ ተይዘዋል — ኔትወርክ ሲገኝ ይላካሉ።",
+  "pdppRights": "የግላዊነት እና PDPP መብቶች (አዋጅ 1321/2024)",
+  "exportMyData": "መረጃዬን አውጣ (JSON)",
+  "deleteMyAccount": "መለያዬ እንዲሰረዝ ጠይቅ",
+  "privateCounselingNotice": "እባክዎ ስለ ቅርብ ጊዜ የጤና ምርመራዎ በሚስጥር ለመነጋገር የደም ባንኩን ይጎብኙ።",
+  "staffQrCheckIn": "የQR ለጋሽ መግቢያ ማረጋገጫ",
+  "switchLanguage": "English / አማርኛ",
+  "ethiopianCalendarToggle": "የኢትዮጵያ ቀን መቁጠሪያ አሳይ"
+}

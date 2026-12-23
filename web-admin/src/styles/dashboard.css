@@ -1,0 +1,385 @@
+/* BloodLink Ethiopia — Modern Healthcare SaaS Dashboard Layout (v2.0) */
+.dash-shell {
+  display: grid;
+  grid-template-columns: var(--sidebar-width) 1fr;
+  min-height: 100vh;
+  background: var(--bg-page);
+}
+@media (max-width: 920px) {
+  .dash-shell {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dash-sidebar {
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border-color);
+  padding: var(--space-5) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+@media (max-width: 920px) {
+  .dash-sidebar {
+    display: none;
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: var(--sidebar-width);
+    z-index: 200;
+    box-shadow: var(--shadow-lg);
+  }
+  .dash-sidebar.open {
+    display: flex;
+  }
+}
+
+.dash-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.dash-nav-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 44px;
+  padding: 0.6rem 0.9rem;
+  border-radius: var(--radius-md);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.91rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.dash-nav-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+.dash-nav-btn.active {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-weight: 700;
+}
+.dash-nav-btn.active::before {
+  content: '';
+  position: absolute;
+  left: -0.25rem;
+  top: 22%;
+  bottom: 22%;
+  width: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+}
+
+.dash-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.dash-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 90;
+  min-height: var(--header-height);
+  background: var(--bg-header);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-color);
+  padding: 0.6rem var(--space-6);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.dash-content {
+  padding: var(--space-6);
+  max-width: 1360px;
+  width: 100%;
+  margin: 0 auto;
+}
+@media (max-width: 640px) {
+  .dash-content {
+    padding: var(--space-4);
+  }
+  .dash-topbar {
+    padding: 0.6rem var(--space-4);
+  }
+}
+.breadcrumbs {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 500;
+}
+.dash-sidebar-toggle {
+  display: none;
+}
+@media (max-width: 920px) {
+  .dash-sidebar-toggle {
+    display: inline-flex;
+  }
+}
+
+/* KPI Cards — Crisp SaaS Metric Surfaces */
+.kpi-card {
+  position: relative;
+  overflow: hidden;
+  border-top: 3px solid var(--color-navy);
+}
+.kpi-card.accent-red { border-top-color: var(--color-primary); }
+.kpi-card.accent-green { border-top-color: var(--color-success); }
+.kpi-card.accent-amber { border-top-color: var(--color-warning-accent); }
+
+.kpi-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+.kpi-value {
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  margin-top: var(--space-2);
+  color: var(--text-primary);
+}
+.empty-state {
+  text-align: center;
+  padding: var(--space-8) var(--space-4);
+  color: var(--text-secondary);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-page);
+}
+.qr-box {
+  background: #fff;
+  color: #182230;
+  border: 2px dashed var(--color-primary);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  word-break: break-all;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+
+/* Charts & Legends */
+.chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  color: var(--text-primary);
+}
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-top: var(--space-2);
+  color: var(--text-secondary);
+}
+.legend-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  margin-right: 0.35rem;
+}
+.donut-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+}
+.donut-legend {
+  flex: 1;
+  min-width: 140px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* Table Toolbar & Pagination */
+.table-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+.pagination-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-color);
+}
+
+/* Password Strength Meter */
+.pw-meter {
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  overflow: hidden;
+  margin-top: var(--space-1);
+}
+.pw-meter-fill {
+  height: 100%;
+  transition: width 0.2s ease, background-color 0.2s ease;
+}
+
+/* Printable Certificate & Report Layout */
+.print-only {
+  display: none;
+}
+.certificate-frame {
+  border: 6px double var(--color-primary);
+  border-radius: var(--radius-lg);
+  padding: var(--space-8);
+  text-align: center;
+  background: #fff;
+  color: #182230;
+}
+
+@media print {
+  .dash-sidebar,
+  .dash-topbar,
+  .no-print,
+  .toast-stack {
+    display: none !important;
+  }
+  .dash-shell {
+    display: block;
+  }
+  .dash-content {
+    padding: 0;
+    max-width: none;
+  }
+  .print-only {
+    display: block;
+    margin-bottom: var(--space-4);
+    border-bottom: 2px solid #d62839;
+    padding-bottom: var(--space-3);
+  }
+  .card {
+    box-shadow: none;
+    border-color: #cdd5e3;
+  }
+}
+
+/* Enterprise Dashboard & Alert Center */
+.ent-main-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: var(--space-5);
+  align-items: start;
+}
+@media (max-width: 1120px) {
+  .ent-main-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.ring-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--space-4);
+}
+.ring-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.ring-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+.job-layout {
+  display: grid;
+  grid-template-columns: 136px 1fr;
+  gap: var(--space-4);
+  align-items: center;
+}
+@media (max-width: 640px) {
+  .job-layout {
+    grid-template-columns: 1fr;
+  }
+}
+.job-stat-box {
+  padding-left: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.alert-center-grid {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+@media (max-width: 920px) {
+  .alert-center-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.pill-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.pill-btn {
+  padding: 0.38rem 0.82rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.pill-btn:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+.pill-btn.active {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #fff;
+}
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(23, 43, 77, 0.55);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  z-index: 500;
+}
+.modal-card {
+  width: 100%;
+  max-width: 560px;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: var(--shadow-lg);
+}

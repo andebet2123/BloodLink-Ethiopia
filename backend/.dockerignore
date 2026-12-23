@@ -1,0 +1,12 @@
+node_modules
+dist
+test
+coverage
+.env
+.env.*
+*.log
+*.dump
+*.dump.sha256
+*.gpg
+backups
+scripts/dev-server.mjs

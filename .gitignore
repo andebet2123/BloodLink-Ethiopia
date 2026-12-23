@@ -1,0 +1,57 @@
+# Backups (NEVER commit DB dumps)
+backups/
+*.dump
+*.dump.sha256
+*.dump.gpg
+*.gpg
+*.asc
+*.passphrase
+pgdata/
+redisdata/
+
+# Environment & Secrets (NEVER commit real credentials)
+.env
+.env.*
+!.env.example
+infra/redis/users.acl
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+key.properties
+*serviceAccount*.json
+*firebase-adminsdk*.json
+google-services.json
+GoogleService-Info.plist
+
+# Node.js / Backend / Web Admin
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+yarn-error.log*
+
+# Flutter / Mobile
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/build/
+mobile/android/local.properties
+mobile/android/key.properties
+mobile/android/.gradle/
+*.apk
+*.aab
+mobile/ios/Pods/
+mobile/ios/Flutter/Generated.xcconfig
+mobile/ios/Flutter/ephemeral/
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+*.log

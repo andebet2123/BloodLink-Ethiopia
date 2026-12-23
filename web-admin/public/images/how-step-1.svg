@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="Register and screen">
+  <rect width="120" height="120" rx="24" fill="#fef2f2"/>
+  <rect x="28" y="24" width="64" height="76" rx="10" fill="#ffffff" stroke="#b91c1c" stroke-width="4"/>
+  <rect x="44" y="16" width="32" height="16" rx="6" fill="#b91c1c"/>
+  <path d="M42 54 L52 64 L76 42" fill="none" stroke="#047857" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="42" y="76" width="36" height="6" rx="3" fill="#cbd5e1"/>
+  <rect x="42" y="86" width="24" height="6" rx="3" fill="#cbd5e1"/>
+</svg>

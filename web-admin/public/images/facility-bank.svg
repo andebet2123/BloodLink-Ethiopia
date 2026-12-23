@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 180" role="img" aria-label="Blood Bank and Hospital Facility">
+  <rect width="480" height="180" rx="18" fill="#f1f5f9"/>
+  <rect x="0" y="148" width="480" height="32" fill="#cbd5e1"/>
+  <rect x="135" y="42" width="210" height="112" rx="10" fill="#ffffff" stroke="#0f172a" stroke-width="3"/>
+  <rect x="215" y="18" width="50" height="30" rx="6" fill="#b91c1c"/>
+  <path d="M232 33 H248 M240 25 V41" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+  <rect x="158" y="68" width="32" height="24" rx="4" fill="#fee2e2"/>
+  <rect x="224" y="68" width="32" height="24" rx="4" fill="#fee2e2"/>
+  <rect x="290" y="68" width="32" height="24" rx="4" fill="#fee2e2"/>
+  <rect x="218" y="108" width="44" height="46" rx="4" fill="#0f172a"/>
+  <circle cx="72" cy="112" r="24" fill="#047857" fill-opacity="0.22"/><rect x="69" y="128" width="6" height="24" fill="#475569"/>
+  <circle cx="408" cy="112" r="24" fill="#047857" fill-opacity="0.22"/><rect x="405" y="128" width="6" height="24" fill="#475569"/>
+</svg>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 420" role="img" aria-label="Secure Authentication Welcome">
+  <defs>
+    <linearGradient id="auGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#b91c1c"/>
+      <stop offset="100%" stop-color="#7f1d1d"/>
+    </linearGradient>
+  </defs>
+  <rect width="420" height="420" rx="28" fill="url(#auGrad)"/>
+  <circle cx="210" cy="175" r="105" fill="#ffffff" fill-opacity="0.10"/>
+  <rect x="135" y="165" width="150" height="125" rx="18" fill="#ffffff"/>
+  <path d="M165 165 V132 C165 104 185 84 210 84 C235 84 255 104 255 132 V165" fill="none" stroke="#ffffff" stroke-width="18" stroke-linecap="round"/>
+  <path d="M210 198 C199 216 188 228 188 242 C188 255 198 266 210 266 C222 266 232 255 232 242 C232 228 221 216 210 198Z" fill="#b91c1c"/>
+  <text x="210" y="346" font-family="system-ui, sans-serif" font-size="20" font-weight="800" fill="#ffffff" text-anchor="middle">BloodLink Ethiopia</text>
+  <text x="210" y="372" font-family="system-ui, sans-serif" font-size="13" fill="#fecaca" text-anchor="middle">Secure RBAC • OTP &amp; Password Auth</text>
+</svg>
