@@ -4,6 +4,10 @@ export interface ApiError extends Error {
   status?: number;
 }
 
+export const API_BASE_URL: string = (
+  (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL || '/api/v1'
+).replace(/\/+$/, '');
+
 let inMemoryAccessToken: string | null = null;
 
 // One-time cleanup of any legacy tokens stored in localStorage by older builds.
@@ -31,7 +35,7 @@ export function clearStoredTokens() {
 
 async function tryRefresh(): Promise<string | null> {
   try {
-    const res = await fetch('/api/v1/auth/refresh', {
+    const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
@@ -62,7 +66,7 @@ export async function apiRequest<T = any>(
     headers.Authorization = `Bearer ${inMemoryAccessToken}`;
   }
 
-  const res = await fetch(`/api/v1${path}`, { ...options, headers, credentials: 'include' });
+  const res = await fetch(`${API_BASE_URL}${path}`, { ...options, headers, credentials: 'include' });
   if (res.status === 401 && retry && !path.startsWith('/auth/login') && !path.startsWith('/auth/otp') && !path.startsWith('/auth/refresh')) {
     const refreshed = await tryRefresh();
     if (refreshed) {

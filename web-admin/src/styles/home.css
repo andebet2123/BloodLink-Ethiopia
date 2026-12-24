@@ -791,6 +791,56 @@
   font-weight: 600;
 }
 
+/* Interactive Donor Tools (Quiz, Compatibility, Blood Banks) */
+.tools-quiz-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border-color);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.tools-quiz-row input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-primary);
+  flex-shrink: 0;
+}
+.tools-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.tools-banks-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.tools-bank-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.tools-bank-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+.tools-bank-actions .btn {
+  flex: 1;
+}
+@media (max-width: 1080px) {
+  .tools-banks-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .tools-banks-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 1080px) {
   .home-stats-grid,

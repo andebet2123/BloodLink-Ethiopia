@@ -1,0 +1,44 @@
+# BloodLink Ethiopia — Render.com Blueprint (Free Cloud Backend)
+# ZERO secrets are stored here: every secret env var uses `sync: false`
+# so you enter values ONLY inside the Render Dashboard.
+services:
+  - type: web
+    name: bloodlink-ethiopia-api
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start:prod
+    healthCheckPath: /api/v1/health/live
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: REQUIRE_HTTPS
+        value: "true"
+      - key: ENABLE_SWAGGER
+        value: "false"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: PG_SSL
+        value: "true"
+      # Use "None" for cross-domain Vercel (*.vercel.app) <-> Render (*.onrender.com) cookies.
+      # Switch to "Strict" when frontend and backend share the same parent domain.
+      - key: COOKIE_SAMESITE
+        value: "None"
+      - key: PAYMENT_MODE
+        value: sandbox
+      - key: FAYDA_MODE
+        value: disabled
+      # ---- Fill all values below strictly in Render Dashboard ----
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: QR_SECRET
+        sync: false
+      - key: PAYMENT_WEBHOOK_SECRET
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false

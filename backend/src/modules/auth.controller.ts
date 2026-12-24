@@ -71,28 +71,38 @@ function parseCookieHeader(header: string | undefined, name: string): string | n
   return null;
 }
 
-function setRefreshCookie(res: Response, refreshToken: string): void {
+function resolveCookiePolicy(): { sameSite: 'Strict' | 'Lax' | 'None'; secure: boolean } {
   const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+  const raw = String(process.env.COOKIE_SAMESITE || 'Strict').trim().toLowerCase();
+  const sameSite: 'Strict' | 'Lax' | 'None' =
+    raw === 'none' ? 'None' : raw === 'lax' ? 'Lax' : 'Strict';
+  // Browsers require Secure whenever SameSite=None.
+  const secure = isProd || sameSite === 'None';
+  return { sameSite, secure };
+}
+
+function setRefreshCookie(res: Response, refreshToken: string): void {
+  const { sameSite, secure } = resolveCookiePolicy();
   const attrs = [
     `${REFRESH_COOKIE_NAME}=${encodeURIComponent(refreshToken)}`,
     'HttpOnly',
-    'SameSite=Strict',
+    `SameSite=${sameSite}`,
     'Path=/api/v1/auth',
     `Max-Age=${30 * 24 * 60 * 60}`,
-    ...(isProd ? ['Secure'] : []),
+    ...(secure ? ['Secure'] : []),
   ];
   res.setHeader('Set-Cookie', attrs.join('; '));
 }
 
 function clearRefreshCookie(res: Response): void {
-  const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+  const { sameSite, secure } = resolveCookiePolicy();
   const attrs = [
     `${REFRESH_COOKIE_NAME}=`,
     'HttpOnly',
-    'SameSite=Strict',
+    `SameSite=${sameSite}`,
     'Path=/api/v1/auth',
     'Max-Age=0',
-    ...(isProd ? ['Secure'] : []),
+    ...(secure ? ['Secure'] : []),
   ];
   res.setHeader('Set-Cookie', attrs.join('; '));
 }

@@ -9,7 +9,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('ብለድሊንክ ኢትዮጵያ'), findsWidgets);
+    await tester.scrollUntilVisible(
+      find.text('BL-ET-0001 • O- (Verified) • ELIGIBLE'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('BL-ET-0001 • O- (Verified) • ELIGIBLE'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('የPDF ሰርተፊኬት አውርድ'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('የPDF ሰርተፊኬት አውርድ'), findsOneWidget);
   });
 

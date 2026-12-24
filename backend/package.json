@@ -8,6 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "dev": "node scripts/dev-server.mjs",
     "start": "node dist/main.js",
+    "start:prod": "node dist/main.js",
     "start:dev-preview": "node scripts/dev-server.mjs",
     "test": "node --test test/*.test.mjs",
     "test:unit": "node --test test/eligibility.test.mjs test/matching.test.mjs test/inventory.test.mjs test/localization-and-security.test.mjs",

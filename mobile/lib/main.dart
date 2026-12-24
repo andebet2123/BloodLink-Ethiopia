@@ -3,10 +3,13 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/api_client.dart';
 import 'core/app_theme.dart';
+import 'core/background_sync_service.dart';
 import 'core/ethiopian_calendar.dart';
+import 'core/local_db.dart';
 import 'core/offline_sync_queue.dart';
 import 'core/ui_components.dart';
 import 'features/donor_card_view.dart';
+import 'features/donor_tools_page.dart';
 import 'features/public_pages.dart';
 import 'features/role_views.dart';
 
@@ -25,6 +28,7 @@ enum _AppView {
   register,
   notifications,
   profile,
+  tools,
 }
 
 class BloodLinkApp extends StatefulWidget {
@@ -34,17 +38,22 @@ class BloodLinkApp extends StatefulWidget {
   State<BloodLinkApp> createState() => _BloodLinkAppState();
 }
 
-class _BloodLinkAppState extends State<BloodLinkApp> {
+class _BloodLinkAppState extends State<BloodLinkApp>
+    with WidgetsBindingObserver {
   static const String _themePrefKey = 'bloodlink_theme_mode';
   Locale _locale = const Locale('am');
   ThemeMode _themeMode = ThemeMode.light;
   bool _showEthiopianDate = true;
   AppRole _role = AppRole.donor;
   _AppView _view = _AppView.home;
+  DonorToolsSection _toolsSection = DonorToolsSection.quiz;
   String _selectedBloodGroup = 'O-';
 
   final OfflineSyncQueue _queue = OfflineSyncQueue();
   final BloodLinkApiClient _apiClient = BloodLinkApiClient();
+  final LocalBloodLinkDb _localDb = LocalBloodLinkDb();
+  late final BackgroundSyncService _syncService;
+  List<LocalAppointment> _localAppointments = const [];
   String? _syncStatusMsg;
 
   List<MobileNotificationItem> _notifications = const [
@@ -70,7 +79,39 @@ class _BloodLinkAppState extends State<BloodLinkApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _syncService = BackgroundSyncService(
+      queue: _queue,
+      sendAction: _apiClient.syncQueuedAction,
+      isAuthenticated: () => _apiClient.isAuthenticated,
+    );
+    _syncService.start();
     _loadThemePreference();
+    _loadLocalAppointments();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _syncService.dispose();
+    _localDb.close();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _syncService.onAppResumed();
+    }
+  }
+
+  Future<void> _loadLocalAppointments() async {
+    try {
+      final list = await _localDb.getAppointments();
+      if (mounted) setState(() => _localAppointments = list);
+    } catch (_) {
+      // Ignore in headless widget tests without sqflite platform channel.
+    }
   }
 
   Future<void> _loadThemePreference() async {
@@ -145,7 +186,8 @@ class _BloodLinkAppState extends State<BloodLinkApp> {
   }
 
   void _bookOffline() {
-    final key = 'mob-appt-${DateTime.now().millisecondsSinceEpoch}';
+    final now = DateTime.now().toUtc();
+    final key = 'mob-appt-${now.millisecondsSinceEpoch}';
     _queue.enqueue(
       QueuedAction(
         id: key,
@@ -153,10 +195,62 @@ class _BloodLinkAppState extends State<BloodLinkApp> {
         path: '/appointments',
         body: {'driveId': '30000000-0000-4000-8000-000000000001'},
         idempotencyKey: key,
-        createdAtUtc: DateTime.now().toUtc(),
+        createdAtUtc: now,
       ),
     );
-    setState(() {});
+    _syncService.refreshCount();
+    final local = LocalAppointment(
+      id: key,
+      driveTitle: _locale.languageCode == 'am'
+          ? 'የዩኒቨርሲቲ ግቢ የደም ልገሳ ዘመቻ'
+          : 'University Campus Blood Drive',
+      venue: _locale.languageCode == 'am'
+          ? 'የማህበረሰብ ድንኳን (ዲሞ)'
+          : 'Community Outreach (Demo)',
+      scheduledAtUtc: now.toIso8601String(),
+    );
+    _localDb
+        .insertAppointment(local)
+        .then((_) => _loadLocalAppointments())
+        .catchError((_) {});
+    setState(() {
+      _localAppointments = [local, ..._localAppointments];
+    });
+  }
+
+  Future<void> _toggleLocalAppointmentStatus(LocalAppointment appt) async {
+    final next = appt.status == 'BOOKED' ? 'CONFIRMED' : 'BOOKED';
+    try {
+      await _localDb.updateAppointmentStatus(appt.id, next);
+    } catch (_) {
+      // Keep UI responsive in headless tests without platform DB.
+    }
+    setState(() {
+      _localAppointments = _localAppointments
+          .map((a) => a.id == appt.id
+              ? LocalAppointment(
+                  id: a.id,
+                  driveTitle: a.driveTitle,
+                  venue: a.venue,
+                  scheduledAtUtc: a.scheduledAtUtc,
+                  status: next,
+                  synced: a.synced,
+                  notes: a.notes,
+                )
+              : a)
+          .toList();
+    });
+  }
+
+  Future<void> _deleteLocalAppointment(String id) async {
+    try {
+      await _localDb.deleteAppointment(id);
+    } catch (_) {
+      // Keep UI responsive in headless tests without platform DB.
+    }
+    setState(() {
+      _localAppointments = _localAppointments.where((a) => a.id != id).toList();
+    });
   }
 
   Future<void> _flushQueue() async {
@@ -394,6 +488,10 @@ class _BloodLinkAppState extends State<BloodLinkApp> {
           showEthiopianDate: _showEthiopianDate,
           queue: _queue,
           onBookOffline: _bookOffline,
+          syncService: _syncService,
+          localAppointments: _localAppointments,
+          onToggleAppointmentStatus: _toggleLocalAppointmentStatus,
+          onDeleteAppointment: _deleteLocalAppointment,
         );
       case _AppView.qrCard:
         return ListView(
@@ -410,11 +508,22 @@ class _BloodLinkAppState extends State<BloodLinkApp> {
             MilestoneBadgesCard(isAm: isAm),
           ],
         );
+      case _AppView.tools:
+        return DonorToolsPage(
+          key: ValueKey(_toolsSection),
+          isAm: isAm,
+          showEthiopianDate: _showEthiopianDate,
+          initialSection: _toolsSection,
+        );
       case _AppView.info:
         return InfoMoreHubPage(
           isAm: isAm,
           unreadCount: _unreadCount,
           isAuthenticated: _apiClient.isAuthenticated,
+          onOpenTools: () {
+            _toolsSection = DonorToolsSection.quiz;
+            _openView(_AppView.tools);
+          },
           onOpenAbout: () => _openView(_AppView.about),
           onOpenContact: () => _openView(_AppView.contact),
           onOpenNotifications: () => _openView(_AppView.notifications),
@@ -528,6 +637,43 @@ class _BloodLinkAppState extends State<BloodLinkApp> {
               ),
               const SizedBox(height: 14),
               _WhyDonateImportanceCard(isAm: isAm),
+              const SizedBox(height: 12),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ActionChip(
+                        avatar: const Icon(Icons.fact_check_outlined, size: 16),
+                        label: Text(isAm ? 'ብቁነት መፈተሻ' : 'Eligibility Quiz'),
+                        onPressed: () {
+                          _toolsSection = DonorToolsSection.quiz;
+                          _openView(_AppView.tools);
+                        },
+                      ),
+                      ActionChip(
+                        avatar: const Icon(Icons.water_drop_outlined, size: 16),
+                        label: Text(isAm ? 'ተስማሚነት' : 'Compatibility'),
+                        onPressed: () {
+                          _toolsSection = DonorToolsSection.compatibility;
+                          _openView(_AppView.tools);
+                        },
+                      ),
+                      ActionChip(
+                        avatar:
+                            const Icon(Icons.location_on_outlined, size: 16),
+                        label: Text(isAm ? 'ደም ባንኮች' : 'Blood Banks'),
+                        onPressed: () {
+                          _toolsSection = DonorToolsSection.bloodBanks;
+                          _openView(_AppView.tools);
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               const SizedBox(height: 14),
               HeroDonorIdCard(
                 isAm: isAm,
@@ -662,6 +808,12 @@ class _BloodLinkDrawer extends StatelessWidget {
             icon: Icons.qr_code_2_outlined,
             label: isAm ? 'QR ካርድ' : 'QR Card',
             view: _AppView.qrCard,
+          ),
+          _drawerTile(
+            context,
+            icon: Icons.fact_check_outlined,
+            label: isAm ? 'የለጋሽ መሣሪያዎች (Quiz & ባንኮች)' : 'Donor Tools',
+            view: _AppView.tools,
           ),
           _drawerTile(
             context,

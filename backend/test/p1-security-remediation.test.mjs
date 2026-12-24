@@ -33,7 +33,9 @@ test('SEC-07: Web Admin stores no JWT in localStorage and SSE uses single-use ti
 
   const auth = fs.readFileSync(resolve(root, 'backend/src/modules/auth.controller.ts'), 'utf8');
   assert.match(auth, /HttpOnly/);
-  assert.match(auth, /SameSite=Strict/);
+  assert.match(auth, /COOKIE_SAMESITE \|\| 'Strict'/);
+  assert.match(auth, /SameSite=\$\{sameSite\}/);
+  assert.match(auth, /sameSite === 'None'/);
   assert.match(auth, /bl_refresh/);
 });
 

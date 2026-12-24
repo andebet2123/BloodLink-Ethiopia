@@ -4,6 +4,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../core/app_theme.dart';
 import '../core/certificate_pdf.dart';
 import '../core/ethiopian_calendar.dart';
+import '../core/file_share_service.dart';
 
 class HeroDonorIdCard extends StatelessWidget {
   final bool isAm;
@@ -50,6 +51,29 @@ class HeroDonorIdCard extends StatelessWidget {
             isAm
                 ? 'PDF ሰርተፊኬት ማውረድ አልተቻለም።'
                 : 'Could not export PDF certificate.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _sharePdf(BuildContext context) async {
+    try {
+      await FileShareService.shareCertificatePdf(
+        donorName: donorName,
+        donorCode: donorCode,
+        milestoneCount: 10,
+        certificateCode: 'CERT-$donorCode-M10',
+        showEthiopianDate: showEthiopianDate,
+      );
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAm
+                ? 'PDF ሰርተፊኬት ማጋራት አልተቻለም።'
+                : 'Could not share PDF certificate.',
           ),
         ),
       );
@@ -202,17 +226,45 @@ class HeroDonorIdCard extends StatelessWidget {
                   style: const TextStyle(color: Colors.white70, fontSize: 11),
                 ),
                 const SizedBox(height: 14),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: AppTheme.primaryRed,
-                    minimumSize: const Size.fromHeight(44),
-                  ),
-                  onPressed: () => _downloadPdf(context),
-                  icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
-                  label: Text(
-                    isAm ? 'የPDF ሰርተፊኬት አውርድ' : 'Download PDF Certificate',
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: AppTheme.primaryRed,
+                          minimumSize: const Size.fromHeight(44),
+                        ),
+                        onPressed: () => _downloadPdf(context),
+                        icon:
+                            const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                        label: Text(
+                          isAm
+                              ? 'የPDF ሰርተፊኬት አውርድ'
+                              : 'Download PDF Certificate',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: Colors.white70),
+                          minimumSize: const Size.fromHeight(44),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: () => _sharePdf(context),
+                        icon: const Icon(Icons.share_outlined, size: 17),
+                        label: Text(
+                          isAm ? 'አጋራ' : 'Share',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

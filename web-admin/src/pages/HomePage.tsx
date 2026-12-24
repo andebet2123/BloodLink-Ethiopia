@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { apiRequest } from '../api/client';
 import { formatDisplayDate } from '../utils/ethiopianCalendar';
 import { EmptyState, LoadingState, StatusBadge } from '../components/UiPrimitives';
+import { DonorToolsSection } from '../components/DonorToolsSection';
 
 const FALLBACK_PHOTO = '/images/photos/fallback-photo.svg';
 
@@ -787,6 +788,9 @@ export const HomePage: React.FC = () => {
           </p>
         </div>
       </section>
+
+      {/* 8.5 Interactive Donor Tools (Quiz, Compatibility & Ethiopian Blood Banks) */}
+      <DonorToolsSection />
 
       {/* 9. Final Voluntary Call To Action + Emergency Hotline + FAQ */}
       <section className="home-section">

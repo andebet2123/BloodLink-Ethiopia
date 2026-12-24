@@ -4,6 +4,7 @@ import { ToastProvider } from './components/ToastContext';
 import { PublicLayout } from './components/PublicLayout';
 import { LoadingState } from './components/UiPrimitives';
 import { HomePage } from './pages/HomePage';
+import { DonorToolsPage } from './components/DonorToolsSection';
 import {
   AboutPage,
   CampaignsPage,
@@ -73,6 +74,9 @@ const RouterView: React.FC = () => {
       break;
     case '/campaigns':
       page = <CampaignsPage />;
+      break;
+    case '/tools':
+      page = <DonorToolsPage />;
       break;
     case '/contact':
       page = <ContactPage />;

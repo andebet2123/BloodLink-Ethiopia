@@ -17,6 +17,7 @@ const PUBLIC_NAV: NavItem[] = [
   { to: '/donate', key: 'navDonate' },
   { to: '/find-blood', key: 'navFind' },
   { to: '/campaigns', key: 'navCampaigns' },
+  { to: '/tools', key: 'navTools' },
   { to: '/contact', key: 'navContact' },
 ];
 

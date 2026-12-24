@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/app_theme.dart';
+import '../core/intent_launcher.dart';
 import '../core/ui_components.dart';
 
 /// Shared blood types list used in registration and donor forms.
@@ -758,6 +759,16 @@ class _ContactUsPageState extends State<ContactUsPage> {
     }
   }
 
+  Future<void> _tryLaunch(
+      Future<bool> Function() action, String fallback) async {
+    final ok = await action();
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(fallback)),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isAm = widget.isAm;
@@ -767,35 +778,45 @@ class _ContactUsPageState extends State<ContactUsPage> {
       children: [
         Card(
           color: theme.colorScheme.primaryContainer,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Icon(Icons.emergency_outlined,
-                    color: theme.colorScheme.primary, size: 30),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        isAm ? 'የአስቸኳይ ጊዜ መስመር፡ 907' : 'Emergency Hotline: 907',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: theme.colorScheme.onPrimaryContainer,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => _tryLaunch(
+              () => IntentLauncher.dialPhone('907'),
+              isAm ? 'ስልክ መደወያ መክፈት አልተቻለም።' : 'Could not open phone dialer.',
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Icon(Icons.emergency_outlined,
+                      color: theme.colorScheme.primary, size: 30),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isAm
+                              ? 'የአስቸኳይ ጊዜ መስመር፡ 907'
+                              : 'Emergency Hotline: 907',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: theme.colorScheme.onPrimaryContainer,
+                          ),
                         ),
-                      ),
-                      Text(
-                        isAm
-                            ? 'ለሕይወት አስጊ ሁኔታ ወዲያውኑ ወደ ሆስፒታል ወይም 907 ይደውሉ።'
-                            : 'For urgent clinical emergencies, call 907 or visit the nearest hospital.',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onPrimaryContainer,
+                        Text(
+                          isAm
+                              ? 'ለሕይወት አስጊ ሁኔታ ወዲያውኑ ወደ ሆስፒታል ወይም 907 ይደውሉ።'
+                              : 'Tap to dial 907 for urgent blood emergencies.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onPrimaryContainer,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                  Icon(Icons.call_outlined, color: theme.colorScheme.primary),
+                ],
+              ),
             ),
           ),
         ),
@@ -809,18 +830,42 @@ class _ContactUsPageState extends State<ContactUsPage> {
                 subtitle: Text(
                   isAm ? 'አዲስ አበባ፣ ኢትዮጵያ' : 'Addis Ababa, Ethiopia',
                 ),
+                trailing: const Icon(Icons.map_outlined, size: 18),
+                onTap: () => _tryLaunch(
+                  () => IntentLauncher.openMaps('Addis Ababa, Ethiopia'),
+                  isAm
+                      ? 'Google Maps መክፈት አልተቻለም።'
+                      : 'Could not open maps app.',
+                ),
               ),
               const Divider(height: 1),
-              const ListTile(
-                leading: Icon(Icons.phone_outlined),
-                title: Text('Phone'),
-                subtitle: Text('+251 11 551 3140'),
+              ListTile(
+                leading: const Icon(Icons.phone_outlined),
+                title: const Text('Phone'),
+                subtitle: const Text('+251 11 551 3140'),
+                trailing: const Icon(Icons.call_outlined, size: 18),
+                onTap: () => _tryLaunch(
+                  () => IntentLauncher.dialPhone('+251115513140'),
+                  isAm
+                      ? 'ስልክ መደወያ መክፈት አልተቻለም።'
+                      : 'Could not open phone dialer.',
+                ),
               ),
               const Divider(height: 1),
-              const ListTile(
-                leading: Icon(Icons.email_outlined),
-                title: Text('Email'),
-                subtitle: Text('info@bloodlink.et'),
+              ListTile(
+                leading: const Icon(Icons.email_outlined),
+                title: const Text('Email'),
+                subtitle: const Text('info@bloodlink.et'),
+                trailing: const Icon(Icons.open_in_new, size: 18),
+                onTap: () => _tryLaunch(
+                  () => IntentLauncher.sendEmail(
+                    'info@bloodlink.et',
+                    subject: 'BloodLink Ethiopia Inquiry',
+                  ),
+                  isAm
+                      ? 'Email መተግበሪያ መክፈት አልተቻለም።'
+                      : 'Could not open email app.',
+                ),
               ),
             ],
           ),
@@ -924,6 +969,7 @@ class InfoMoreHubPage extends StatelessWidget {
   final VoidCallback onOpenLogin;
   final VoidCallback onOpenRegister;
   final VoidCallback onLogout;
+  final VoidCallback? onOpenTools;
 
   const InfoMoreHubPage({
     super.key,
@@ -937,6 +983,7 @@ class InfoMoreHubPage extends StatelessWidget {
     required this.onOpenLogin,
     required this.onOpenRegister,
     required this.onLogout,
+    this.onOpenTools,
   });
 
   @override
@@ -953,6 +1000,20 @@ class InfoMoreHubPage extends StatelessWidget {
         Card(
           child: Column(
             children: [
+              if (onOpenTools != null) ...[
+                ListTile(
+                  leading: const Icon(Icons.fact_check_outlined),
+                  title: Text(isAm
+                      ? 'ብቁነት፣ ተስማሚነት እና ደም ባንኮች'
+                      : 'Donor Tools & Blood Banks'),
+                  subtitle: Text(isAm
+                      ? '5 ጥያቄ መፈተሻ፣ 90 ቀን ቆጣሪ እና 8 ከተሞች'
+                      : 'Quiz, 90-day countdown, chart & 8 banks'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: onOpenTools,
+                ),
+                const Divider(height: 1),
+              ],
               ListTile(
                 leading: const Icon(Icons.info_outline),
                 title: Text(isAm ? 'ስለ እኛ (About Us)' : 'About Us'),

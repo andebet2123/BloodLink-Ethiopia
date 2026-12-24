@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/app_theme.dart';
+import '../core/background_sync_service.dart';
 import '../core/ethiopian_calendar.dart';
+import '../core/local_db.dart';
 import '../core/offline_sync_queue.dart';
 import '../core/ui_components.dart';
 
@@ -39,6 +41,10 @@ class DonateAppointmentsView extends StatelessWidget {
   final bool showEthiopianDate;
   final OfflineSyncQueue queue;
   final VoidCallback onBookOffline;
+  final BackgroundSyncService? syncService;
+  final List<LocalAppointment> localAppointments;
+  final ValueChanged<LocalAppointment>? onToggleAppointmentStatus;
+  final ValueChanged<String>? onDeleteAppointment;
 
   const DonateAppointmentsView({
     super.key,
@@ -46,6 +52,10 @@ class DonateAppointmentsView extends StatelessWidget {
     required this.showEthiopianDate,
     required this.queue,
     required this.onBookOffline,
+    this.syncService,
+    this.localAppointments = const [],
+    this.onToggleAppointmentStatus,
+    this.onDeleteAppointment,
   });
 
   @override
@@ -212,18 +222,95 @@ class DonateAppointmentsView extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Card(
-          child: ListTile(
-            leading:
-                const Icon(Icons.cloud_done_outlined, color: AppTheme.emerald),
-            title: Text(
-                isAm ? 'የመስመር ውጭ ወረፋ (Offline Queue)' : 'Offline Sync Queue'),
-            subtitle: Text(
-              isAm
-                  ? '${queue.length} ተግባር(ራት) በመጠባበቅ ላይ'
-                  : '${queue.length} pending action(s) queued',
+          child: syncService != null
+              ? ValueListenableBuilder<SyncServiceState>(
+                  valueListenable: syncService!.state,
+                  builder: (context, syncState, _) => ListTile(
+                    leading: Icon(
+                      syncState.status == SyncStatus.offline
+                          ? Icons.cloud_off_outlined
+                          : syncState.status == SyncStatus.syncing
+                              ? Icons.sync
+                              : Icons.cloud_done_outlined,
+                      color: syncState.status == SyncStatus.offline
+                          ? AppTheme.amber
+                          : AppTheme.emerald,
+                    ),
+                    title: Text(isAm
+                        ? 'የጀርባ ማመሳሰያ (Background Sync)'
+                        : 'Background Sync Queue'),
+                    subtitle: Text(
+                      syncState.message ??
+                          (isAm
+                              ? '${queue.length} ተግባር(ራት) በመጠባበቅ ላይ'
+                              : '${queue.length} pending action(s) queued'),
+                    ),
+                    trailing: TextButton(
+                      onPressed: () => syncService!.syncNow(),
+                      child: Text(isAm ? 'አሁን ላክ' : 'Sync'),
+                    ),
+                  ),
+                )
+              : ListTile(
+                  leading: const Icon(Icons.cloud_done_outlined,
+                      color: AppTheme.emerald),
+                  title: Text(isAm
+                      ? 'የመስመር ውጭ ወረፋ (Offline Queue)'
+                      : 'Offline Sync Queue'),
+                  subtitle: Text(
+                    isAm
+                        ? '${queue.length} ተግባር(ራት) በመጠባበቅ ላይ'
+                        : '${queue.length} pending action(s) queued',
+                  ),
+                ),
+        ),
+        if (localAppointments.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isAm
+                        ? 'በSQLite የተቀመጡ ቀጠሮዎች (ኦፍላይን)'
+                        : 'Saved Local Appointments (SQLite)',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 8),
+                  ...localAppointments.map(
+                    (appt) => ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(appt.driveTitle),
+                      subtitle: Text('${appt.venue} • ${appt.status}'),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: isAm ? 'ሁኔታ ቀይር' : 'Toggle status',
+                            icon: const Icon(Icons.check_circle_outline,
+                                size: 20),
+                            onPressed: () =>
+                                onToggleAppointmentStatus?.call(appt),
+                          ),
+                          IconButton(
+                            tooltip: isAm ? 'አጥፋ' : 'Delete',
+                            icon: const Icon(Icons.delete_outline, size: 20),
+                            onPressed: () => onDeleteAppointment?.call(appt.id),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
+        ],
       ],
     );
   }
