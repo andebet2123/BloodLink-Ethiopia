@@ -95,8 +95,7 @@ services:
   web-admin:
     ports: !override
       - "80:8080"
-    security_opt:
-      - no-new-privileges:true
+
     cap_drop:
       - ALL
     read_only: true
