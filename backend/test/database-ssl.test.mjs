@@ -7,6 +7,7 @@ import {
   DatabaseService,
   buildPgPoolConfig,
   buildSanitizedConnectionString,
+  evaluateSchemaReadiness,
   normalizeCaCertificate,
 } from '../dist/infrastructure/database.service.js';
 
@@ -105,6 +106,30 @@ test('DatabaseService exposes full compatible API and safe unconfigured readines
   } finally {
     if (prevUrl !== undefined) process.env.DATABASE_URL = prevUrl;
   }
+});
+
+test('evaluateSchemaReadiness detects missing tables accurately', () => {
+  const allPresent = {
+    facilities: true,
+    users: true,
+    blood_compatibility: true,
+    donor_profiles: true,
+    mobile_drives: true,
+    blood_requests: true,
+    blood_units: true,
+    system_settings: true,
+    volunteer_registrations: true,
+    app_notifications: true,
+    payment_webhook_events: true,
+  };
+  assert.deepEqual(evaluateSchemaReadiness(allPresent), { ok: true, missingTables: [] });
+
+  const missingSome = { ...allPresent, system_settings: false, blood_compatibility: false };
+  assert.deepEqual(evaluateSchemaReadiness(missingSome), {
+    ok: false,
+    missingTables: ['blood_compatibility', 'system_settings'],
+  });
+  assert.equal(evaluateSchemaReadiness(undefined).ok, false);
 });
 
 test('render.yaml declares PG_CA_CERT with sync: false and keeps zero secrets', () => {

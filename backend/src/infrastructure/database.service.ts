@@ -75,6 +75,30 @@ export function buildPgPoolConfig(env: NodeJS.ProcessEnv = process.env): pg.Pool
   };
 }
 
+const REQUIRED_SCHEMA_TABLES = [
+  'facilities',
+  'users',
+  'blood_compatibility',
+  'donor_profiles',
+  'mobile_drives',
+  'blood_requests',
+  'blood_units',
+  'system_settings',
+  'volunteer_registrations',
+  'app_notifications',
+  'payment_webhook_events',
+] as const;
+
+/**
+ * Pure helper that evaluates a single schema-check row returned by PostgreSQL.
+ */
+export function evaluateSchemaReadiness(
+  row: Record<string, unknown> | undefined,
+): { ok: boolean; missingTables: string[] } {
+  const missingTables = REQUIRED_SCHEMA_TABLES.filter((table) => !row || row[table] !== true);
+  return { ok: missingTables.length === 0, missingTables };
+}
+
 /**
  * Production PostgreSQL + PostGIS Pool with transaction helper & graceful shutdown cleanup.
  * Never silently falls back to an in-memory store or disables TLS verification.
@@ -112,14 +136,34 @@ export class DatabaseService implements OnModuleDestroy {
     return this.requirePool().query<T>(text, params);
   }
 
-  async checkReadiness(): Promise<{ ok: boolean; latencyMs?: number; error?: string }> {
+  async checkReadiness(): Promise<{
+    ok: boolean;
+    latencyMs?: number;
+    schemaOk?: boolean;
+    missingTables?: string[];
+    error?: string;
+  }> {
     if (!this.pool) {
       return { ok: false, error: 'DATABASE_URL not configured' };
     }
     const start = Date.now();
     try {
-      await this.pool.query('SELECT 1');
-      return { ok: true, latencyMs: Date.now() - start };
+      const projection = REQUIRED_SCHEMA_TABLES.map(
+        (table) => `to_regclass('public.${table}') IS NOT NULL AS "${table}"`,
+      ).join(', ');
+      const res = await this.pool.query(`SELECT ${projection}`);
+      const latencyMs = Date.now() - start;
+      const schema = evaluateSchemaReadiness(res.rows[0]);
+      if (!schema.ok) {
+        return {
+          ok: false,
+          latencyMs,
+          schemaOk: false,
+          missingTables: schema.missingTables,
+          error: `Schema migrations missing required table(s): ${schema.missingTables.join(', ')}`,
+        };
+      }
+      return { ok: true, latencyMs, schemaOk: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : 'DB readiness check failed' };
     }
