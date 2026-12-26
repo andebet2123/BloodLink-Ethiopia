@@ -639,8 +639,8 @@ class AboutUsPage extends StatelessWidget {
                     const SizedBox(height: 6),
                     Text(
                       isAm
-                          ? 'BloodLink Ethiopia ፈቃደኛ ለጋሾችን፣ የደም ባንኮችን እና ሆስፒታሎችን በአንድ ግላዊነት-ተኮር እና ከመስመር ውጭ የሚሰራ ዲጂታል መድረክ ያገናኛል።'
-                          : 'BloodLink Ethiopia connects voluntary donors, regional blood banks, and hospitals on one privacy-first, offline-ready platform.',
+                          ? 'BloodLink Ethiopia በ4ኛ ዓመት የሶፍትዌር ልማት (4th Year Software Development) ፕሮጀክት የተገነባ፤ ፈቃደኛ ለጋሾችን፣ የደም ባንኮችን እና ሆስፒታሎችን በአንድ ግላዊነት-ተኮር መድረክ የሚያገናኝ ሥርዓት ነው።'
+                          : 'BloodLink Ethiopia is a 4th Year Software Development capstone project connecting voluntary donors, regional blood banks, and hospitals on one privacy-first, offline-ready platform.',
                       style: theme.textTheme.bodyMedium,
                     ),
                   ],
@@ -842,10 +842,10 @@ class _ContactUsPageState extends State<ContactUsPage> {
               ListTile(
                 leading: const Icon(Icons.phone_outlined),
                 title: const Text('Phone'),
-                subtitle: const Text('+251 11 551 3140'),
+                subtitle: const Text('+251 933253406'),
                 trailing: const Icon(Icons.call_outlined, size: 18),
                 onTap: () => _tryLaunch(
-                  () => IntentLauncher.dialPhone('+251115513140'),
+                  () => IntentLauncher.dialPhone('+251933253406'),
                   isAm
                       ? 'ስልክ መደወያ መክፈት አልተቻለም።'
                       : 'Could not open phone dialer.',
@@ -855,11 +855,11 @@ class _ContactUsPageState extends State<ContactUsPage> {
               ListTile(
                 leading: const Icon(Icons.email_outlined),
                 title: const Text('Email'),
-                subtitle: const Text('info@bloodlink.et'),
+                subtitle: const Text('lovemory484@gmail.com'),
                 trailing: const Icon(Icons.open_in_new, size: 18),
                 onTap: () => _tryLaunch(
                   () => IntentLauncher.sendEmail(
-                    'info@bloodlink.et',
+                    'lovemory484@gmail.com',
                     subject: 'BloodLink Ethiopia Inquiry',
                   ),
                   isAm

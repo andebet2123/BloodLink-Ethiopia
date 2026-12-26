@@ -215,8 +215,8 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
             <div>
               <h3>{t.footerContact}</h3>
               <ul className="footer-links">
-                <li>{settings?.contactEmail || 'info@bloodlink.et'}</li>
-                <li>{settings?.contactPhone || '+251 11 551 3140'}</li>
+                <li>{settings?.contactEmail || 'lovemory484@gmail.com'}</li>
+                <li>{settings?.contactPhone || '+251 933253406'}</li>
                 <li>Emergency Hotline: {settings?.emergencyHotline || '907'}</li>
                 <li>{locale === 'am' ? (settings?.addressAm || 'አዲስ አበባ፣ ኢትዮጵያ') : (settings?.address || 'Addis Ababa, Ethiopia')}</li>
               </ul>

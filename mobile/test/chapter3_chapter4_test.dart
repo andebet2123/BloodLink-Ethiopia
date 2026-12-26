@@ -208,8 +208,8 @@ void main() {
 
       expect(find.text('Emergency Hotline: 907'), findsOneWidget);
       expect(find.text('Addis Ababa, Ethiopia'), findsOneWidget);
-      expect(find.text('+251 11 551 3140'), findsOneWidget);
-      expect(find.text('info@bloodlink.et'), findsOneWidget);
+      expect(find.text('+251 933253406'), findsOneWidget);
+      expect(find.text('lovemory484@gmail.com'), findsOneWidget);
       expect(find.byIcon(Icons.map_outlined), findsOneWidget);
     });
   });

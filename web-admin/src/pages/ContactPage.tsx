@@ -131,8 +131,8 @@ export const ContactPage: React.FC = () => {
               {locale === 'am' ? 'ከስርዓት ቅንብሮች (system_settings) በቀጥታ የሚነበብ።' : 'Loaded dynamically from configurable system settings.'}
             </p>
             <ul style={{ listStyle: 'none', padding: 0, display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              <li><strong>Email:</strong> {settings?.contactEmail || 'info@bloodlink.et'}</li>
-              <li><strong>Phone:</strong> {settings?.contactPhone || '+251 11 551 3140'}</li>
+              <li><strong>Email:</strong> {settings?.contactEmail || 'lovemory484@gmail.com'}</li>
+              <li><strong>Phone:</strong> {settings?.contactPhone || '+251 933253406'}</li>
               <li><strong>Emergency Hotline:</strong> <span className="badge badge-critical">{settings?.emergencyHotline || '907'}</span></li>
               <li><strong>Address:</strong> {locale === 'am' ? (settings?.addressAm || 'አዲስ አበባ፣ ኢትዮጵያ') : (settings?.address || 'Addis Ababa, Ethiopia')}</li>
               <li><strong>Hours:</strong> {settings?.supportHours || '24/7 Emergency Blood Dispatch'}</li>

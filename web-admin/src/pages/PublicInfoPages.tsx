@@ -38,8 +38,8 @@ export const AboutPage: React.FC = () => {
         />
         <p className="text-muted" style={{ maxWidth: '72ch' }}>
           {locale === 'am'
-            ? 'ብለድሊንክ ኢትዮጵያ (BloodLink Ethiopia) ፈቃደኛ የደም ልገሳን ለማሳደግ፣ የደም ባንክ ክምችትን በFEFO ለማስተዳደር እና ሆስፒታሎች በፍጥነት እና በግላዊነት ደም እንዲያገኙ የተገነባ የሶፍትዌር ምህንድስና ካፕስቶን መድረክ ነው።'
-            : 'BloodLink Ethiopia is a privacy-first blood donation management platform connecting voluntary donors, blood banks, hospitals, and medical staff across Ethiopia.'}
+            ? 'ብለድሊንክ ኢትዮጵያ (BloodLink Ethiopia) ፈቃደኛ የደም ልገሳን ለማሳደግ፣ የደም ባንክ ክምችትን በFEFO ለማስተዳደር እና ሆስፒታሎች በፍጥነት እና በግላዊነት ደም እንዲያገኙ የተገነባ የ4ኛ ዓመት የሶፍትዌር ልማት (4th Year Software Development) ፕሮጀክት ነው።'
+            : 'BloodLink Ethiopia is a 4th Year Software Development capstone project — a privacy-first blood donation management platform connecting voluntary donors, blood banks, hospitals, and medical staff across Ethiopia.'}
         </p>
 
         <div className="grid-3" style={{ marginTop: '1.5rem' }}>
