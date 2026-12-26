@@ -68,6 +68,7 @@ test('SEC-09: Android manifest disables backup/cleartext, release avoids debug s
   assert.match(gradle, /KEYSTORE_PATH/);
 
   const apiClient = fs.readFileSync(resolve(root, 'mobile/lib/core/api_client.dart'), 'utf8');
-  assert.match(apiClient, /https:\/\/api\.bloodlink\.et\/api\/v1/);
+  assert.match(apiClient, /defaultValue:\s*'https:\/\/bloodlink-ethiopia-api\.onrender\.com\/api\/v1'/);
+  assert.equal(/defaultValue:\s*'http:\/\//.test(apiClient), false);
   assert.match(apiClient, /FlutterSecureStorage/);
 });

@@ -19,8 +19,37 @@ This log tracks verified autonomous repairs, regression tests, builds, commits, 
   - `npm --prefix web-admin run typecheck && npm --prefix web-admin run build` → **PASS (`0` errors, `54` modules, `9.59s`)**.
   - `cd mobile && flutter analyze --no-pub && flutter test --no-pub` → **PASS (`No issues found!`, `30.3s`; `21 / 21`, `42s`)**.
   - `cd infra && docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet` → **PASS (`DOCKER_CONFIG_OK`)**.
-- **Commit hash:** Recorded in Git commit history for this task (`fix(backend): restore DatabaseService API and enforce Aiven CA SSL`).
-- **GitHub push status:** Pending push verification immediately after commit (reported in final summary).
+- **Commit hash:** `4ca684c` (`fix(backend): restore DatabaseService API and enforce Aiven CA SSL`)
+- **GitHub push status:** Pushed to `origin/main` (`5036ecc..4ca684c`). GitHub Actions CI run `#8` (`51924861037`) passed 5/5 jobs.
 - **Remaining issues:**
   - Operator must set `PG_CA_CERT` in the Render Dashboard from `/home/maedot/Downloads/ca.pem` and trigger/verify deployment (`GET /api/v1/health/ready`, `GET /api/v1/public/overview`).
   - `backend/src/infrastructure/database.service.ts.bak` can be deleted locally once no longer needed.
+
+---
+
+## 2026-12-26 — Full Deployment Troubleshooting & Production Hardening
+
+- **Task description:** Diagnose live Render/Vercel/Aiven/Upstash/Flutter deployment state, harden PostgreSQL pool error handling and `PG_CA_CERT`/URL parsing without weakening TLS, fix Flutter default production API URL and non-JSON response handling, and verify all quality gates.
+- **Live diagnostics observed:**
+  - GitHub Actions CI (`4ca684c`): **5/5 jobs passed**.
+  - Render auto-deploy `dep-dcno2nvb9u1s73e51540` (`4ca684c`): **failed in 15s** (`2026-12-26T08:57:04Z` → `08:57:19Z`), so Render kept serving the previous healthy-boot deploy (`5036ecc`).
+  - Live `GET /api/v1/health/live`: `200 OK`; `GET /api/v1/health/ready`: `503 not_ready` (`database.error: "self-signed certificate in certificate chain"`, `redis.mode: "connected"` — Upstash Redis connected).
+  - Live `GET /api/v1/public/{overview,campaigns,facilities}`: `500 Internal server error` (blocked by DB TLS verification).
+  - Live `GET /api/v1/auth/me` (unauth): `401 Unauthorized`; CORS preflight for `https://blood-link-ethiopia.vercel.app`: `204` with `access-control-allow-credentials: true`.
+  - Live Vercel `https://blood-link-ethiopia.vercel.app` & `/tools`: `200 OK` (SPA rewrite & security headers working; deployed bundle confirmed pointing to `https://bloodlink-ethiopia-api.onrender.com/api/v1`).
+- **Files changed:**
+  - `backend/src/infrastructure/database.service.ts` — strip optional wrapping quotes from `PG_CA_CERT`, require both PEM BEGIN/END markers, redact malformed `DATABASE_URL` errors, and attach redacted `pool.on('error', ...)` handler.
+  - `backend/test/database-ssl.test.mjs` — added coverage for wrapping quotes, truncated PEM rejection, and malformed URL redaction.
+  - `backend/test/p1-security-remediation.test.mjs` — updated `SEC-09` assertion to require HTTPS Render production URL (`https://bloodlink-ethiopia-api.onrender.com/api/v1`) and forbid cleartext `http://` default.
+  - `mobile/lib/core/api_client.dart` — updated placeholder `https://api.bloodlink.et/api/v1` default to `https://bloodlink-ethiopia-api.onrender.com/api/v1`; added safe `_decodeJsonObject()` helper for non-JSON responses.
+  - `mobile/test/api_client_test.dart` — added unit test for HTTPS production default URL.
+  - `docs/ANTIGRAVITY_DEVELOPMENT_LOG.md` — recorded findings and updated `4ca684c` status.
+- **Excluded untracked file:** `backend/src/infrastructure/database.service.ts.bak` (untouched, not staged).
+- **Tests executed & results:**
+  - `cd backend && npx tsc --noEmit --pretty false && npm run build && npm test` → **PASS (`93 / 93`, `0` failed, `0` skipped, `14.84s`)**.
+  - `npm --prefix web-admin run typecheck && npm --prefix web-admin run build` → **PASS (`0` errors, `54` modules, `8.05s`)**.
+  - `cd mobile && flutter analyze --no-pub && flutter test --no-pub` → **PASS (`No issues found!`, `47.6s`; `22 / 22`, `37s`)**.
+  - `cd infra && docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet` → **PASS (`DOCKER_CONFIG_OK`)**.
+- **Remaining manual actions:**
+  - In Render Dashboard for `bloodlink-ethiopia-api`, inspect deploy log `dep-dcno2nvb9u1s73e51540`, set `PG_CA_CERT` to the raw PEM contents of `/home/maedot/Downloads/ca.pem` (and confirm `PG_SSL=true`), then trigger redeploy and verify `GET /api/v1/health/ready` and `GET /api/v1/public/overview` return `200 OK`.
+  - Ensure Aiven database has migrations `001`–`007` applied if tables are not yet initialized.

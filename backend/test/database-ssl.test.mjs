@@ -25,9 +25,11 @@ test('DatabaseService strips SSL query params from DATABASE_URL', () => {
   assert.equal(parsed.searchParams.get('application_name'), 'bl');
 });
 
-test('normalizeCaCertificate handles escaped newlines and rejects non-PEM without echoing secrets', () => {
+test('normalizeCaCertificate handles escaped newlines, wrapping quotes, and rejects incomplete/non-PEM without echoing secrets', () => {
   const escaped = FAKE_PEM.replace(/\n/g, '\\n');
   assert.equal(normalizeCaCertificate(escaped), FAKE_PEM);
+  assert.equal(normalizeCaCertificate(`"${escaped}"`), FAKE_PEM);
+  assert.equal(normalizeCaCertificate(`'${escaped}'`), FAKE_PEM);
   assert.equal(normalizeCaCertificate(''), undefined);
   assert.equal(normalizeCaCertificate(undefined), undefined);
 
@@ -36,6 +38,26 @@ test('normalizeCaCertificate handles escaped newlines and rejects non-PEM withou
     (err) => {
       assert.match(err.message, /Invalid PG_CA_CERT/);
       assert.equal(err.message.includes('secret-not-a-cert-value'), false);
+      return true;
+    },
+  );
+
+  assert.throws(
+    () => normalizeCaCertificate('-----BEGIN CERTIFICATE-----\nTRUNCATED'),
+    (err) => {
+      assert.match(err.message, /Invalid PG_CA_CERT/);
+      assert.equal(err.message.includes('TRUNCATED'), false);
+      return true;
+    },
+  );
+});
+
+test('buildSanitizedConnectionString redacts malformed DATABASE_URL values', () => {
+  assert.throws(
+    () => buildSanitizedConnectionString('not-a-url-with-secret-pass'),
+    (err) => {
+      assert.match(err.message, /Invalid DATABASE_URL/);
+      assert.equal(err.message.includes('secret-pass'), false);
       return true;
     },
   );

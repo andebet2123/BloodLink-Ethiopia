@@ -1,5 +1,6 @@
 import { Injectable, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
 import pg from 'pg';
+import { createStructuredLogger } from './logger.mjs';
 
 const { Pool } = pg;
 
@@ -7,18 +8,25 @@ const SSL_QUERY_PARAMS = ['ssl', 'sslmode', 'sslcert', 'sslkey', 'sslrootcert', 
 
 /**
  * Normalizes a PEM CA certificate provided via environment variable (supports
- * both real multi-line PEM and single-line `\n`-escaped values).
+ * real multi-line PEM, single-line `\n`-escaped values, and accidental wrapping quotes).
  * Never logs or echoes certificate contents.
  */
 export function normalizeCaCertificate(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
-  const normalized = raw
+  let normalized = raw.trim();
+  if (
+    (normalized.startsWith('"') && normalized.endsWith('"')) ||
+    (normalized.startsWith("'") && normalized.endsWith("'"))
+  ) {
+    normalized = normalized.slice(1, -1).trim();
+  }
+  normalized = normalized
     .replace(/\\r\\n/g, '\n')
     .replace(/\\n/g, '\n')
     .replace(/\r\n/g, '\n')
     .trim();
   if (!normalized) return undefined;
-  if (!normalized.includes('-----BEGIN CERTIFICATE-----')) {
+  if (!normalized.includes('-----BEGIN CERTIFICATE-----') || !normalized.includes('-----END CERTIFICATE-----')) {
     throw new Error('Invalid PG_CA_CERT: expected a PEM-encoded certificate.');
   }
   return normalized;
@@ -27,9 +35,15 @@ export function normalizeCaCertificate(raw: string | undefined): string | undefi
 /**
  * Strips SSL query parameters from DATABASE_URL so pg-connection-string cannot
  * silently override Pool's explicit TLS configuration or emit deprecated sslmode warnings.
+ * Never echoes rawUrl (which contains credentials) on parse failure.
  */
 export function buildSanitizedConnectionString(rawUrl: string): string {
-  const connectionUrl = new URL(rawUrl);
+  let connectionUrl: URL;
+  try {
+    connectionUrl = new URL(rawUrl);
+  } catch {
+    throw new Error('Invalid DATABASE_URL: expected a valid PostgreSQL connection URL.');
+  }
   for (const key of SSL_QUERY_PARAMS) {
     connectionUrl.searchParams.delete(key);
   }
@@ -67,12 +81,16 @@ export function buildPgPoolConfig(env: NodeJS.ProcessEnv = process.env): pg.Pool
  */
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
+  private readonly logger = createStructuredLogger('bloodlink-db');
   private pool: pg.Pool | null = null;
 
   constructor() {
     const config = buildPgPoolConfig(process.env);
     if (config) {
       this.pool = new Pool(config);
+      this.pool.on('error', (err) => {
+        this.logger.error('PostgreSQL pool idle client error', { error: err.message });
+      });
     }
   }
 

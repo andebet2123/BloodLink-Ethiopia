@@ -9,7 +9,7 @@ import 'offline_sync_queue.dart';
 class BloodLinkApiClient {
   static const String defaultBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://api.bloodlink.et/api/v1',
+    defaultValue: 'https://bloodlink-ethiopia-api.onrender.com/api/v1',
   );
   static const String _accessKey = 'bloodlink_access_token';
   static const String _refreshKey = 'bloodlink_refresh_token';
@@ -47,6 +47,16 @@ class BloodLinkApiClient {
         if (accessToken != null) 'Authorization': 'Bearer $accessToken',
       };
 
+  Map<String, dynamic> _decodeJsonObject(http.Response res) {
+    try {
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (_) {
+      // Non-JSON response (e.g., proxy 502/503 HTML page during cold start)
+    }
+    return {'error': 'Unexpected server response (${res.statusCode})'};
+  }
+
   Future<bool> tryRefreshToken() async {
     if (refreshToken == null) return false;
     try {
@@ -59,7 +69,7 @@ class BloodLinkApiClient {
         clearSession();
         return false;
       }
-      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final data = _decodeJsonObject(res);
       accessToken = data['accessToken'] as String?;
       refreshToken = data['refreshToken'] as String?;
       return accessToken != null;
@@ -95,7 +105,7 @@ class BloodLinkApiClient {
       headers: _headers(),
       body: jsonEncode({'identifier': identifier, 'password': password}),
     );
-    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    final data = _decodeJsonObject(res);
     if (res.statusCode >= 400) {
       throw Exception(data['error'] ?? 'Login failed (${res.statusCode})');
     }
@@ -111,7 +121,7 @@ class BloodLinkApiClient {
       headers: _headers(),
       body: jsonEncode({'phone': phone, 'purpose': 'LOGIN'}),
     );
-    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    final data = _decodeJsonObject(res);
     if (res.statusCode >= 400) {
       throw Exception(
           data['error'] ?? 'OTP request failed (${res.statusCode})');
@@ -125,7 +135,7 @@ class BloodLinkApiClient {
       headers: _headers(),
       body: jsonEncode({'phone': phone, 'otp': otp}),
     );
-    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    final data = _decodeJsonObject(res);
     if (res.statusCode >= 400) {
       throw Exception(
           data['error'] ?? 'OTP verification failed (${res.statusCode})');
@@ -157,7 +167,7 @@ class BloodLinkApiClient {
           'selfReportedBloodType': selfReportedBloodType,
       }),
     );
-    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    final data = _decodeJsonObject(res);
     if (res.statusCode >= 400) {
       throw Exception(data['error'] ??
           data['message'] ??
@@ -185,7 +195,7 @@ class BloodLinkApiClient {
         'message': message,
       }),
     );
-    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    final data = _decodeJsonObject(res);
     if (res.statusCode >= 400) {
       throw Exception(data['error'] ??
           data['message'] ??
@@ -196,7 +206,7 @@ class BloodLinkApiClient {
 
   Future<Map<String, dynamic>> fetchNotifications() async {
     final res = await _authorizedGet('/notifications');
-    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    final data = _decodeJsonObject(res);
     if (res.statusCode >= 400) {
       throw Exception(data['error'] ?? 'Failed to load notifications');
     }
