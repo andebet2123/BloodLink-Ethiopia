@@ -32,6 +32,8 @@ services:
       # ---- Fill all values below strictly in Render Dashboard ----
       - key: DATABASE_URL
         sync: false
+      - key: PG_CA_CERT
+        sync: false
       - key: REDIS_URL
         sync: false
       - key: JWT_SECRET

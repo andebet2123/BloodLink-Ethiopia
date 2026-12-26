@@ -3,24 +3,76 @@ import pg from 'pg';
 
 const { Pool } = pg;
 
+const SSL_QUERY_PARAMS = ['ssl', 'sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'uselibpqcompat'] as const;
+
+/**
+ * Normalizes a PEM CA certificate provided via environment variable (supports
+ * both real multi-line PEM and single-line `\n`-escaped values).
+ * Never logs or echoes certificate contents.
+ */
+export function normalizeCaCertificate(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const normalized = raw
+    .replace(/\\r\\n/g, '\n')
+    .replace(/\\n/g, '\n')
+    .replace(/\r\n/g, '\n')
+    .trim();
+  if (!normalized) return undefined;
+  if (!normalized.includes('-----BEGIN CERTIFICATE-----')) {
+    throw new Error('Invalid PG_CA_CERT: expected a PEM-encoded certificate.');
+  }
+  return normalized;
+}
+
+/**
+ * Strips SSL query parameters from DATABASE_URL so pg-connection-string cannot
+ * silently override Pool's explicit TLS configuration or emit deprecated sslmode warnings.
+ */
+export function buildSanitizedConnectionString(rawUrl: string): string {
+  const connectionUrl = new URL(rawUrl);
+  for (const key of SSL_QUERY_PARAMS) {
+    connectionUrl.searchParams.delete(key);
+  }
+  return connectionUrl.toString();
+}
+
+/**
+ * Builds a strict PostgreSQL Pool configuration from environment variables.
+ * Keeps `rejectUnauthorized: true` whenever SSL is enabled.
+ */
+export function buildPgPoolConfig(env: NodeJS.ProcessEnv = process.env): pg.PoolConfig | null {
+  const url = env.DATABASE_URL;
+  if (!url) return null;
+
+  const sslEnabled = String(env.PG_SSL || '').toLowerCase() === 'true';
+  const isProduction = String(env.NODE_ENV || '').toLowerCase() === 'production';
+  const ca = normalizeCaCertificate(env.PG_CA_CERT);
+
+  if (sslEnabled && isProduction && !ca) {
+    throw new Error('PG_CA_CERT is required when PostgreSQL SSL is enabled in production.');
+  }
+
+  return {
+    connectionString: buildSanitizedConnectionString(url),
+    max: Number(env.PG_POOL_MAX || 20),
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 5_000,
+    ssl: sslEnabled ? { ...(ca ? { ca } : {}), rejectUnauthorized: true } : undefined,
+  };
+}
+
 /**
  * Production PostgreSQL + PostGIS Pool with transaction helper & graceful shutdown cleanup.
- * Never silently falls back to an in-memory store.
+ * Never silently falls back to an in-memory store or disables TLS verification.
  */
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
   private pool: pg.Pool | null = null;
 
   constructor() {
-    const url = process.env.DATABASE_URL;
-    if (url) {
-      this.pool = new Pool({
-        connectionString: url,
-        max: Number(process.env.PG_POOL_MAX || 20),
-        idleTimeoutMillis: 30_000,
-        connectionTimeoutMillis: 5_000,
-        ssl: process.env.PG_SSL === 'true' ? { rejectUnauthorized: true } : undefined,
-      });
+    const config = buildPgPoolConfig(process.env);
+    if (config) {
+      this.pool = new Pool(config);
     }
   }
 
