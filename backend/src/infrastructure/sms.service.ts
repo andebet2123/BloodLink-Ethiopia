@@ -1,4 +1,4 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Inject, Injectable, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { createStructuredLogger } from './logger.mjs';
 
 export type SmsProviderName = 'afromessage' | 'twilio' | 'webhook' | 'mock' | 'disabled';
@@ -40,7 +40,11 @@ export class SmsService {
   private readonly logger = createStructuredLogger('bloodlink-sms');
   private readonly timeoutMs = 10_000;
 
-  constructor(private readonly fetchImpl: typeof fetch = fetch) {}
+  private readonly fetchImpl: typeof fetch;
+
+  constructor(@Optional() @Inject('BLOODLINK_SMS_FETCH') fetchImpl?: typeof fetch) {
+    this.fetchImpl = fetchImpl ?? fetch;
+  }
 
   resolveProvider(env: NodeJS.ProcessEnv = process.env): SmsProviderName {
     const isProd = String(env.NODE_ENV || '').toLowerCase() === 'production';
