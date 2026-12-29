@@ -14,7 +14,7 @@ import type { Request } from 'express';
 import crypto from 'node:crypto';
 import { InventoryFefoService } from '../core/inventory.mjs';
 import { renderPrivacySafeNotification } from '../core/localization.mjs';
-import { DatabaseService } from '../infrastructure/database.service.js';
+import { DatabaseService, toDbSecurityContext } from '../infrastructure/database.service.js';
 import { AuthGuardService } from '../infrastructure/auth-guard.service.js';
 import { EventsService } from '../infrastructure/events.service.js';
 import { listRequestsByFacilityScope, reserveFefoUnitTx } from '../infrastructure/pg-repositories.mjs';
@@ -49,7 +49,7 @@ export class RequestsInventoryController {
   @Get('requests')
   async listRequests(@Req() req: Request) {
     const actor = await this.auth.authenticateRequest(req);
-    const rows = await this.db.withTransaction((client) =>
+    const rows = await this.db.withSecurityContext(toDbSecurityContext(actor), (client) =>
       listRequestsByFacilityScope(client, {
         role: actor.role,
         facilityId: actor.facilityId,
@@ -95,7 +95,7 @@ export class RequestsInventoryController {
     const neededBy = body.neededBy || new Date(Date.now() + 12 * 3600 * 1000).toISOString();
     const requestCode = `REQ-${new Date().getUTCFullYear()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
-    return this.db.withTransaction(async (client) => {
+    return this.db.withSecurityContext(toDbSecurityContext(actor), async (client) => {
       // Facility isolation: HOSPITAL_ADMIN/HOSPITAL_STAFF cannot create requests under another hospital
       let hospitalId = actor.facilityId;
       if (!hospitalId && (actor.role === 'SUPER_ADMIN' || actor.role === 'SYSTEM_ADMIN' || actor.role === 'ADMIN' || actor.role === 'REQUESTER')) {
@@ -172,7 +172,7 @@ export class RequestsInventoryController {
     const actor = await this.auth.authenticateRequest(req);
     this.auth.requirePerm(actor, 'requests:match');
 
-    return this.db.withTransaction(async (client) => {
+    return this.db.withSecurityContext(toDbSecurityContext(actor), async (client) => {
       const rRes = await client.query('SELECT * FROM blood_requests WHERE id = $1 FOR UPDATE', [id]);
       if (rRes.rowCount === 0) throw new NotFoundException('Blood request not found');
       const r = rRes.rows[0];
@@ -244,7 +244,8 @@ export class RequestsInventoryController {
     this.auth.requirePerm(actor, 'inventory:read');
     // SEC-04: Scope inventory reads to actor's facility unless national role.
     const scopedFacility = this.auth.resolveScopedFacilityParam(actor, null);
-    const res = await this.db.query(
+    const res = await this.db.queryWithContext(
+      toDbSecurityContext(actor),
       `SELECT * FROM blood_units
        WHERE ($1::uuid IS NULL OR facility_id = $1)
        ORDER BY expires_at ASC LIMIT 300`,
@@ -269,7 +270,7 @@ export class RequestsInventoryController {
     const expiresAt = body.expiresAt || new Date(new Date(collectedAt).getTime() + defaultShelfDays * 86400 * 1000).toISOString();
     const unitCode = String(body.unitCode || `UNIT-ET-${crypto.randomBytes(3).toString('hex').toUpperCase()}`);
 
-    return this.db.withTransaction(async (client) => {
+    return this.db.withSecurityContext(toDbSecurityContext(actor), async (client) => {
       let facilityId = body.facilityId || actor.facilityId;
       if (!facilityId) {
         const f = await client.query("SELECT id FROM facilities WHERE facility_type = 'BLOOD_BANK' LIMIT 1");
@@ -302,7 +303,7 @@ export class RequestsInventoryController {
     const actor = await this.auth.authenticateRequest(req);
     this.auth.requirePerm(actor, 'inventory:transition');
 
-    return this.db.withTransaction(async (client) => {
+    return this.db.withSecurityContext(toDbSecurityContext(actor), async (client) => {
       const uRes = await client.query('SELECT * FROM blood_units WHERE id = $1 FOR UPDATE', [id]);
       if (uRes.rowCount === 0) throw new NotFoundException('Unit not found');
       const cur = uRes.rows[0];
@@ -341,7 +342,7 @@ export class RequestsInventoryController {
     const actor = await this.auth.authenticateRequest(req);
     this.auth.requirePerm(actor, 'inventory:tti');
 
-    return this.db.withTransaction(async (client) => {
+    return this.db.withSecurityContext(toDbSecurityContext(actor), async (client) => {
       const uRes = await client.query('SELECT * FROM blood_units WHERE id = $1 FOR UPDATE', [id]);
       if (uRes.rowCount === 0) throw new NotFoundException('Unit not found');
       const cur = uRes.rows[0];
@@ -412,7 +413,8 @@ export class RequestsInventoryController {
     this.auth.requirePerm(actor, 'inventory:read');
     // SEC-04: Scope expiry alerts to actor's facility unless national role.
     const scopedFacility = this.auth.resolveScopedFacilityParam(actor, null);
-    const res = await this.db.query(
+    const res = await this.db.queryWithContext(
+      toDbSecurityContext(actor),
       `SELECT id, unit_code AS "unitCode", blood_type AS "bloodType", component_type AS "componentType",
               expires_at AS "expiresAt",
               CASE WHEN component_type = 'PLATELETS' AND expires_at <= NOW() + INTERVAL '1 day' THEN 'CRITICAL_1D'

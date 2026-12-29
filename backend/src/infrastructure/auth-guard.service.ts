@@ -223,9 +223,7 @@ export class AuthGuardService {
     if (NOTIF_FORBIDDEN_RE.test(combined)) {
       throw new Error('PDPP Privacy Guard blocked sensitive medical term in notification');
     }
-    const sql = `INSERT INTO app_notifications (recipient_user_id, recipient_role, kind, title, title_am, body, body_am, privacy_verified)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
-                 RETURNING id, recipient_user_id, recipient_role, kind, title, title_am, body, body_am, read_by_user_ids, privacy_verified, created_at`;
+    const sql = `SELECT * FROM emit_system_notification($1, $2::user_role, $3, $4, $5, $6, $7)`;
     const vals = [
       params.recipientUserId || null,
       params.recipientRole || null,

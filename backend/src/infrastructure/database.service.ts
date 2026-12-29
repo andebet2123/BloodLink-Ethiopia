@@ -75,6 +75,46 @@ export function buildPgPoolConfig(env: NodeJS.ProcessEnv = process.env): pg.Pool
   };
 }
 
+export interface DbSecurityContext {
+  userId?: string | null;
+  role?: string | null;
+  facilityId?: string | null;
+}
+
+/**
+ * Sets transaction-local PostgreSQL session GUCs used by RLS policies (`006_db_security_rls.sql`).
+ * MUST be called inside an explicit BEGIN...COMMIT block.
+ * Parameterized `set_config(..., true)` prevents SQL injection and guarantees automatic reset
+ * on COMMIT/ROLLBACK so pooled connections can never leak security context across requests.
+ */
+export async function applySecurityContextTx(
+  client: pg.PoolClient,
+  ctx: DbSecurityContext,
+): Promise<void> {
+  await client.query(
+    `SELECT
+       set_config('app.current_user_id', $1, true),
+       set_config('app.current_role', $2, true),
+       set_config('app.current_facility_id', $3, true)`,
+    [ctx.userId || '', ctx.role || '', ctx.facilityId || ''],
+  );
+}
+
+/**
+ * Maps an AuthUser-like object into a minimal DbSecurityContext.
+ */
+export function toDbSecurityContext(actor: {
+  id?: string | null;
+  role?: string | null;
+  facilityId?: string | null;
+}): DbSecurityContext {
+  return {
+    userId: actor.id || null,
+    role: actor.role || null,
+    facilityId: actor.facilityId || null,
+  };
+}
+
 const REQUIRED_SCHEMA_TABLES = [
   'facilities',
   'users',
@@ -172,17 +212,44 @@ export class DatabaseService implements OnModuleDestroy {
   async withTransaction<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
     const pool = this.requirePool();
     const client = await pool.connect();
+    let destroyClient = false;
     try {
       await client.query('BEGIN');
       const result = await fn(client);
       await client.query('COMMIT');
       return result;
     } catch (err) {
-      await client.query('ROLLBACK');
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        destroyClient = true;
+      }
       throw err;
     } finally {
-      client.release();
+      client.release(destroyClient);
     }
+  }
+
+  /**
+   * Executes work inside an explicit transaction with transaction-local RLS session context.
+   * On rollback failure, destroys the client socket so tainted state never returns to the pool.
+   */
+  async withSecurityContext<T>(
+    ctx: DbSecurityContext,
+    fn: (client: pg.PoolClient) => Promise<T>,
+  ): Promise<T> {
+    return this.withTransaction(async (client) => {
+      await applySecurityContextTx(client, ctx);
+      return fn(client);
+    });
+  }
+
+  async queryWithContext<T extends pg.QueryResultRow = pg.QueryResultRow>(
+    ctx: DbSecurityContext,
+    text: string,
+    params: unknown[] = [],
+  ): Promise<pg.QueryResult<T>> {
+    return this.withSecurityContext(ctx, (client) => client.query<T>(text, params));
   }
 
   async onModuleDestroy(): Promise<void> {

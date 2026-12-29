@@ -21,7 +21,7 @@ import crypto from 'node:crypto';
 import { BLOOD_TYPES } from '../core/compatibility.mjs';
 import { PAYMENT_STATUS, PaymentService } from '../core/payments.mjs';
 import { isSuperAdminRole } from '../core/auth-and-security.mjs';
-import { DatabaseService } from '../infrastructure/database.service.js';
+import { DatabaseService, toDbSecurityContext } from '../infrastructure/database.service.js';
 import { AuthGuardService, toCsv } from '../infrastructure/auth-guard.service.js';
 import { sha256Hex } from '../core/auth-and-security.mjs';
 import { EventsService } from '../infrastructure/events.service.js';
@@ -102,9 +102,10 @@ export class OpsController {
   // =========================================================================
   // NOTIFICATIONS (Persistent PostgreSQL)
   // =========================================================================
-  private async listVisibleNotifications(userId: string, role: string) {
-    const superAdmin = isSuperAdminRole(role);
-    const res = await this.db.query(
+  private async listVisibleNotifications(actor: { id: string; role: string; facilityId: string | null }) {
+    const superAdmin = isSuperAdminRole(actor.role);
+    const res = await this.db.queryWithContext(
+      toDbSecurityContext(actor),
       `SELECT id, recipient_user_id AS "recipientUserId", recipient_role AS "recipientRole", kind,
               title, title_am AS "titleAm", body, body_am AS "bodyAm",
               ($1::uuid = ANY(read_by_user_ids)) AS "isRead",
@@ -115,7 +116,7 @@ export class OpsController {
           OR ($3 = TRUE AND recipient_role IN ('SUPER_ADMIN', 'SYSTEM_ADMIN'))
        ORDER BY created_at DESC
        LIMIT 100`,
-      [userId, role, superAdmin],
+      [actor.id, actor.role, superAdmin],
     );
     const unreadCount = res.rows.filter((n) => !n.isRead).length;
     return { notifications: res.rows, unreadCount };
@@ -124,19 +125,20 @@ export class OpsController {
   @Get('notifications')
   async notifications(@Req() req: Request) {
     const actor = await this.auth.authenticateRequest(req);
-    return this.listVisibleNotifications(actor.id, actor.role);
+    return this.listVisibleNotifications(actor);
   }
 
   @Get('notifications/me')
   async myNotifications(@Req() req: Request) {
     const actor = await this.auth.authenticateRequest(req);
-    return this.listVisibleNotifications(actor.id, actor.role);
+    return this.listVisibleNotifications(actor);
   }
 
   @Patch('notifications/read-all')
   async markAllRead(@Req() req: Request) {
     const actor = await this.auth.authenticateRequest(req);
-    const upd = await this.db.query(
+    const upd = await this.db.queryWithContext(
+      toDbSecurityContext(actor),
       `UPDATE app_notifications
        SET read_by_user_ids = array_append(read_by_user_ids, $1::uuid)
        WHERE NOT ($1::uuid = ANY(read_by_user_ids))
@@ -154,7 +156,8 @@ export class OpsController {
   async markOneRead(@Req() req: Request, @Param('id') id: string) {
     const actor = await this.auth.authenticateRequest(req);
     // SEC-11: Enforce recipient ownership/role scoping so arbitrary notification IDs cannot be marked read.
-    const upd = await this.db.query(
+    const upd = await this.db.queryWithContext(
+      toDbSecurityContext(actor),
       `UPDATE app_notifications
        SET read_by_user_ids = CASE WHEN $1::uuid = ANY(read_by_user_ids) THEN read_by_user_ids ELSE array_append(read_by_user_ids, $1::uuid) END
        WHERE id = $2
@@ -234,13 +237,10 @@ export class OpsController {
 
   @Get('alerts/rare-blood')
   async rareBloodAlerts(@Req() req: Request) {
-    await this.auth.authenticateRequest(req);
-    const stockRes = await this.db.query(
-      `SELECT blood_type, COUNT(*)::int AS cnt FROM blood_units
-       WHERE status = 'AVAILABLE' AND tti_overall_status = 'NEGATIVE' AND expires_at > NOW()
-       GROUP BY blood_type`,
-    );
-    const reqRes = await this.db.query(
+    const actor = await this.auth.authenticateRequest(req);
+    const stockRes = await this.db.query('SELECT blood_type, cnt FROM get_public_stock_by_type()');
+    const reqRes = await this.db.queryWithContext(
+      toDbSecurityContext(actor),
       `SELECT blood_type, COUNT(*)::int AS cnt FROM blood_requests
        WHERE urgency = 'CRITICAL' AND status NOT IN ('FULFILLED', 'CANCELLED')
        GROUP BY blood_type`,
@@ -297,7 +297,7 @@ export class OpsController {
     }
 
     return this.db.withTransaction(async (client) => {
-      const pRes = await client.query('SELECT * FROM payments WHERE tx_ref = $1 FOR UPDATE', [txRef]);
+      const pRes = await client.query('SELECT * FROM get_payment_for_webhook($1)', [txRef]);
       if (pRes.rowCount === 0) throw new NotFoundException('Payment not found');
       const p = pRes.rows[0];
       const valid = this.payments.verifyEventSignature({
@@ -314,14 +314,23 @@ export class OpsController {
         throw new BadRequestException('Invalid payment status');
       }
 
-      // SEC-05: Persistent replay protection (event nonce or deterministic payload fingerprint).
+      // SEC-05: Persistent replay protection (event nonce AND signature uniqueness).
+      const sigHash = sha256Hex(signature);
       const replayKey = eventIdHeader || sha256Hex(`${p.tx_ref}|${targetStatus}|${Number(p.amount_etb).toFixed(2)}|${signature}`);
+      const dupSig = await client.query(
+        'SELECT event_id FROM payment_webhook_events WHERE payment_id = $1 AND signature_hash = $2 LIMIT 1',
+        [p.id, sigHash],
+      );
+      if ((dupSig.rowCount ?? 0) > 0) {
+        await this.auth.logAudit(null, 'PAYMENT_WEBHOOK_REPLAY_REJECTED', 'payments', p.id, { replayKey, reason: 'duplicate_signature' }, client);
+        throw new ConflictException('Duplicate webhook event rejected (replay protection)');
+      }
       const replayIns = await client.query(
         `INSERT INTO payment_webhook_events (event_id, payment_id, tx_ref, target_status, signature_hash, event_timestamp)
          VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (event_id) DO NOTHING
          RETURNING event_id`,
-        [replayKey, p.id, p.tx_ref, targetStatus, sha256Hex(signature), eventTimestampIso],
+        [replayKey, p.id, p.tx_ref, targetStatus, sigHash, eventTimestampIso],
       );
       if (replayIns.rowCount === 0) {
         await this.auth.logAudit(null, 'PAYMENT_WEBHOOK_REPLAY_REJECTED', 'payments', p.id, { replayKey }, client);
@@ -336,8 +345,8 @@ export class OpsController {
       }
 
       const upd = await client.query(
-        'UPDATE payments SET status = $1, server_signature = $2 WHERE id = $3 RETURNING *',
-        [targetStatus, signature, p.id],
+        'SELECT * FROM apply_webhook_payment_status($1, $2::payment_status, $3::payment_status, $4)',
+        [p.id, p.status, targetStatus, signature],
       );
       if (p.user_id) {
         await this.auth.emitNotification(
@@ -361,9 +370,10 @@ export class OpsController {
   async listPayments(@Req() req: Request) {
     const actor = await this.auth.authenticateRequest(req);
     const isAdmin = isSuperAdminRole(actor.role) || actor.role === 'ADMIN';
+    const ctx = toDbSecurityContext(actor);
     const res = isAdmin
-      ? await this.db.query('SELECT * FROM payments ORDER BY created_at DESC LIMIT 200')
-      : await this.db.query('SELECT * FROM payments WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100', [actor.id]);
+      ? await this.db.queryWithContext(ctx, 'SELECT * FROM payments ORDER BY created_at DESC LIMIT 200')
+      : await this.db.queryWithContext(ctx, 'SELECT * FROM payments WHERE user_id = $1 ORDER BY created_at DESC LIMIT 100', [actor.id]);
     return { payments: res.rows };
   }
 
@@ -403,7 +413,7 @@ export class OpsController {
     });
     const txRef = initiated.txRef;
 
-    const result = await this.db.withTransaction((client) =>
+    const result = await this.db.withSecurityContext(toDbSecurityContext(actor), (client) =>
       insertPaymentIdempotent(client, {
         txRef,
         idempotencyKey,
@@ -430,7 +440,7 @@ export class OpsController {
     }
     const actor = await this.auth.authenticateRequest(req);
     const outcome = body.outcome === 'FAILED' ? 'FAILED' : 'SUCCESS';
-    return this.db.withTransaction(async (client) => {
+    return this.db.withSecurityContext(toDbSecurityContext(actor), async (client) => {
       const pRes = await client.query('SELECT * FROM payments WHERE id = $1 FOR UPDATE', [id]);
       if (pRes.rowCount === 0) throw new NotFoundException('Payment not found');
       const p = pRes.rows[0];
@@ -452,7 +462,7 @@ export class OpsController {
   async refundPayment(@Req() req: Request, @Param('id') id: string, @Body() body: { reason?: string }) {
     const actor = await this.auth.authenticateRequest(req);
     this.auth.requireAnyRole(actor, ['ADMIN']);
-    return this.db.withTransaction(async (client) => {
+    return this.db.withSecurityContext(toDbSecurityContext(actor), async (client) => {
       const pRes = await client.query('SELECT * FROM payments WHERE id = $1 FOR UPDATE', [id]);
       if (pRes.rowCount === 0) throw new NotFoundException('Payment not found');
       if (pRes.rows[0].status !== 'SUCCESS') throw new BadRequestException('Only SUCCESS payments can be refunded.');
@@ -470,7 +480,7 @@ export class OpsController {
   @Get('payments/:id/receipt')
   async paymentReceipt(@Req() req: Request, @Param('id') id: string) {
     const actor = await this.auth.authenticateRequest(req);
-    const pRes = await this.db.query('SELECT * FROM payments WHERE id = $1', [id]);
+    const pRes = await this.db.queryWithContext(toDbSecurityContext(actor), 'SELECT * FROM payments WHERE id = $1', [id]);
     if (pRes.rowCount === 0) throw new NotFoundException('Payment not found');
     const p = pRes.rows[0];
     if (p.user_id !== actor.id && !isSuperAdminRole(actor.role) && actor.role !== 'ADMIN') {
@@ -500,8 +510,10 @@ export class OpsController {
     // SEC-04: Restrict operational/financial analytics to management roles & enforce facility scope.
     this.auth.requireAnyRole(actor, ['ADMIN', 'BLOOD_BANK_ADMIN', 'HOSPITAL_ADMIN', 'MEDICAL_STAFF']);
     const fac = this.auth.resolveScopedFacilityParam(actor, facilityId);
+    const ctx = toDbSecurityContext(actor);
     const [countsRes, stockRes, urgencyRes, payRes] = await Promise.all([
-      this.db.query(
+      this.db.queryWithContext(
+        ctx,
         `SELECT
            (SELECT COUNT(*)::int FROM users WHERE deleted_at IS NULL) AS "totalUsers",
            (SELECT COUNT(*)::int FROM donor_profiles WHERE deferral_status = 'ELIGIBLE' AND anonymised_at IS NULL) AS "activeDonors",
@@ -512,19 +524,22 @@ export class OpsController {
            (SELECT COUNT(*)::int FROM contact_messages WHERE status = 'OPEN') AS "openContactMessages"`,
         [fac],
       ),
-      this.db.query(
+      this.db.queryWithContext(
+        ctx,
         `SELECT blood_type, status, COUNT(*)::int AS cnt FROM blood_units
          WHERE ($1::uuid IS NULL OR facility_id = $1)
          GROUP BY blood_type, status`,
         [fac],
       ),
-      this.db.query(
+      this.db.queryWithContext(
+        ctx,
         `SELECT urgency, status, COUNT(*)::int AS cnt FROM blood_requests
          WHERE ($1::uuid IS NULL OR hospital_facility_id = $1)
          GROUP BY urgency, status`,
         [fac],
       ),
-      this.db.query(
+      this.db.queryWithContext(
+        ctx,
         `SELECT status, COUNT(*)::int AS cnt, COALESCE(SUM(amount_etb), 0)::numeric AS total
          FROM payments WHERE ($1::uuid IS NULL OR facility_id = $1) GROUP BY status`,
         [fac],
@@ -567,7 +582,8 @@ export class OpsController {
     // SEC-22: Restrict operational reports to authorized staff/admin roles and enforce facility scope.
     this.auth.requireAnyRole(actor, ['ADMIN', 'BLOOD_BANK_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF']);
     const scopedFacility = this.auth.resolveScopedFacilityParam(actor, facilityId);
-    const reqRes = await this.db.query(
+    const reqRes = await this.db.queryWithContext(
+      toDbSecurityContext(actor),
       `SELECT request_code, hospital_facility_id, urgency, blood_type, component_type,
               units_requested, units_reserved, units_issued, status, patient_ref_code, needed_by
        FROM blood_requests
@@ -594,9 +610,11 @@ export class OpsController {
     this.auth.requireAnyRole(actor, ['ADMIN', 'BLOOD_BANK_ADMIN', 'HOSPITAL_ADMIN', 'HOSPITAL_STAFF']);
     const scopedFacility = this.auth.resolveScopedFacilityParam(actor, facilityId);
 
+    const ctx = toDbSecurityContext(actor);
     let csv = '';
     if (type === 'inventory') {
-      const r = await this.db.query(
+      const r = await this.db.queryWithContext(
+        ctx,
         `SELECT unit_code, blood_type, component_type, status, volume_ml, expires_at
          FROM blood_units
          WHERE ($1::uuid IS NULL OR facility_id = $1)
@@ -606,12 +624,20 @@ export class OpsController {
       csv = toCsv(['unit_code', 'blood_type', 'component_type', 'status', 'volume_ml', 'expires_at'], r.rows);
     } else if (type === 'payments') {
       this.auth.requireAnyRole(actor, ['ADMIN']);
-      const r = await this.db.query(
+      const r = await this.db.queryWithContext(
+        ctx,
         'SELECT tx_ref, provider, purpose, amount_etb, currency, status, is_sandbox, created_at FROM payments ORDER BY created_at DESC',
       );
       csv = toCsv(['tx_ref', 'provider', 'purpose', 'amount_etb', 'currency', 'status', 'is_sandbox', 'created_at'], r.rows);
-    } else {
+    } else if (type === 'audit') {
+      this.auth.requireAnyRole(actor, ['ADMIN']);
       const r = await this.db.query(
+        'SELECT created_at, actor_role, action, resource_type, resource_id FROM audit_logs ORDER BY created_at DESC LIMIT 500',
+      );
+      csv = toCsv(['created_at', 'actor_role', 'action', 'resource_type', 'resource_id'], r.rows);
+    } else {
+      const r = await this.db.queryWithContext(
+        ctx,
         `SELECT request_code, urgency, blood_type, component_type, units_requested, units_reserved, units_issued, status, patient_ref_code, needed_by
          FROM blood_requests
          WHERE ($1::uuid IS NULL OR hospital_facility_id = $1)

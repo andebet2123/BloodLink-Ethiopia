@@ -16,7 +16,7 @@ import crypto from 'node:crypto';
 import { QrCardService } from '../core/auth-and-security.mjs';
 import { computeEarnedBadges } from '../core/pdpp-and-badges.mjs';
 import { gregorianToEthiopian } from '../core/localization.mjs';
-import { DatabaseService } from '../infrastructure/database.service.js';
+import { DatabaseService, toDbSecurityContext } from '../infrastructure/database.service.js';
 import { AuthGuardService } from '../infrastructure/auth-guard.service.js';
 
 function mapDonorRow(d: Record<string, any>) {
@@ -54,7 +54,7 @@ export class DonorsController {
   async myDonor(@Req() req: Request) {
     const actor = await this.auth.authenticateRequest(req);
     const [dRes, aRes] = await Promise.all([
-      this.db.query('SELECT * FROM donor_profiles WHERE user_id = $1', [actor.id]),
+      this.db.queryWithContext(toDbSecurityContext(actor), 'SELECT * FROM donor_profiles WHERE user_id = $1', [actor.id]),
       this.db.query(
         `SELECT id, donor_id AS "donorId", facility_id AS "facilityId", drive_id AS "driveId",
                 scheduled_at AS "scheduledAt", status, qr_checkin_token AS "qrCheckinToken",
@@ -72,16 +72,19 @@ export class DonorsController {
   @Get('donors')
   async listDonors(@Req() req: Request) {
     const actor = await this.auth.authenticateRequest(req);
+    // Align strictly with 006_db_security_rls.sql donor_profiles_isolation policy
+    // (hospital roles do not receive national donor listing access).
     this.auth.requireAnyRole(actor, [
       'ADMIN',
       'BLOOD_BANK_ADMIN',
       'BLOOD_BANK_STAFF',
       'MEDICAL_STAFF',
       'LAB_TECH',
-      'HOSPITAL_ADMIN',
-      'HOSPITAL_STAFF',
     ]);
-    const res = await this.db.query('SELECT * FROM donor_profiles WHERE anonymised_at IS NULL ORDER BY created_at DESC LIMIT 200');
+    const res = await this.db.queryWithContext(
+      toDbSecurityContext(actor),
+      'SELECT * FROM donor_profiles WHERE anonymised_at IS NULL ORDER BY created_at DESC LIMIT 200',
+    );
     return { donors: res.rows.map(mapDonorRow) };
   }
 
@@ -98,7 +101,8 @@ export class DonorsController {
       : 'UNKNOWN';
     const area = body.homeAreaType === 'RURAL' ? 'RURAL' : 'URBAN';
 
-    const res = await this.db.query(
+    const res = await this.db.queryWithContext(
+      toDbSecurityContext(actor),
       `INSERT INTO donor_profiles (
          user_id, donor_code, full_name, date_of_birth, sex, weight_kg,
          self_reported_blood_type, verified_blood_type, blood_type_verified,
@@ -129,7 +133,8 @@ export class DonorsController {
     if (!['O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'].includes(bt)) {
       throw new BadRequestException('Invalid verified blood type');
     }
-    const res = await this.db.query(
+    const res = await this.db.queryWithContext(
+      toDbSecurityContext(actor),
       `UPDATE donor_profiles
        SET verified_blood_type = $1, blood_type_verified = TRUE
        WHERE user_id = $2
@@ -145,7 +150,7 @@ export class DonorsController {
   async getQrCard(@Req() req: Request, @Param('donorId') donorId: string) {
     const actor = await this.auth.authenticateRequest(req);
     this.auth.requireDonorAccess(actor, donorId);
-    const res = await this.db.query('SELECT * FROM donor_profiles WHERE user_id = $1', [donorId]);
+    const res = await this.db.queryWithContext(toDbSecurityContext(actor), 'SELECT * FROM donor_profiles WHERE user_id = $1', [donorId]);
     if (res.rowCount === 0) throw new NotFoundException('Donor not found');
     const donor = mapDonorRow(res.rows[0]);
     return { qrCard: this.qr.issueCard(donor) };
@@ -155,7 +160,7 @@ export class DonorsController {
   async getBadges(@Req() req: Request, @Param('donorId') donorId: string) {
     const actor = await this.auth.authenticateRequest(req);
     this.auth.requireDonorAccess(actor, donorId);
-    const res = await this.db.query('SELECT * FROM donor_profiles WHERE user_id = $1', [donorId]);
+    const res = await this.db.queryWithContext(toDbSecurityContext(actor), 'SELECT * FROM donor_profiles WHERE user_id = $1', [donorId]);
     if (res.rowCount === 0) throw new NotFoundException('Donor not found');
     const donor = mapDonorRow(res.rows[0]);
     return { badges: computeEarnedBadges(donor.totalVerifiedDonations, donor.donorCode) };
@@ -167,7 +172,7 @@ export class DonorsController {
     const idempotencyKey = body.idempotencyKey || (req.headers['idempotency-key'] ? String(req.headers['idempotency-key']) : null);
     const scheduledAt = body.scheduledAt || new Date(Date.now() + 24 * 3600 * 1000).toISOString();
 
-    return this.db.withTransaction(async (client) => {
+    return this.db.withSecurityContext(toDbSecurityContext(actor), async (client) => {
       if (idempotencyKey) {
         const existing = await client.query(
           `SELECT id, donor_id AS "donorId", facility_id AS "facilityId", drive_id AS "driveId",

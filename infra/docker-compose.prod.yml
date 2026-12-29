@@ -16,6 +16,7 @@ services:
       - ../backend/db/migrations/005_payment_webhook_events.sql:/docker-entrypoint-initdb.d/05_payment_webhook_events.sql:ro
       - ../backend/db/migrations/006_db_security_rls.sql:/docker-entrypoint-initdb.d/06_db_security_rls.sql:ro
       - ../backend/db/migrations/007_admin_totp_mfa.sql:/docker-entrypoint-initdb.d/07_admin_totp_mfa.sql:ro
+      - ../backend/db/migrations/008_rls_context_and_special_flows.sql:/docker-entrypoint-initdb.d/08_rls_context_and_special_flows.sql:ro
     security_opt:
       - no-new-privileges:true
     deploy:

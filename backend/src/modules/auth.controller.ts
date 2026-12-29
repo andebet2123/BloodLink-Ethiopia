@@ -52,7 +52,7 @@ import {
   hashRecoveryCode,
   verifyTotpCode,
 } from '../core/totp.mjs';
-import { DatabaseService } from '../infrastructure/database.service.js';
+import { DatabaseService, applySecurityContextTx, toDbSecurityContext } from '../infrastructure/database.service.js';
 import { RedisService } from '../infrastructure/redis.service.js';
 import { AuthGuardService, sanitizeUserRow } from '../infrastructure/auth-guard.service.js';
 
@@ -272,6 +272,7 @@ export class AuthController {
         [fullName, email, phone, hashPassword(password), requestedRole, body.preferredLocale === 'en' ? 'en' : 'am'],
       );
       const user = sanitizeUserRow(userRes.rows[0]);
+      await applySecurityContextTx(client, toDbSecurityContext(user));
 
       if (requestedRole === 'DONOR') {
         const donorCode = `BL-ET-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
@@ -636,7 +637,8 @@ export class AuthController {
   @Get('auth/me')
   async me(@Req() req: Request) {
     const user = await this.auth.authenticateRequest(req);
-    const donorRes = await this.db.query(
+    const donorRes = await this.db.queryWithContext(
+      toDbSecurityContext(user),
       `SELECT user_id, donor_code, full_name, date_of_birth, sex, weight_kg, last_hemoglobin_gdl,
               self_reported_blood_type, verified_blood_type, blood_type_verified, deferral_status,
               deferral_reason_codes, deferred_until, last_donation_at, total_verified_donations,

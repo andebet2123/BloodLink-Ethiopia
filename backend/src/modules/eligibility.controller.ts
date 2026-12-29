@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Inject, NotFoundException, Param, Post, Put, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { EligibilityService } from '../core/eligibility.mjs';
-import { DatabaseService } from '../infrastructure/database.service.js';
+import { DatabaseService, toDbSecurityContext } from '../infrastructure/database.service.js';
 import { AuthGuardService } from '../infrastructure/auth-guard.service.js';
 
 function rowToRules(r: Record<string, any>) {
@@ -108,7 +108,7 @@ export class EligibilityController {
     // SEC-02: Explicit allow-list (blocks REQUESTER/VOLUNTEER from screening other donors)
     this.auth.requireDonorAccess(actor, donorId);
 
-    return this.db.withTransaction(async (client) => {
+    return this.db.withSecurityContext(toDbSecurityContext(actor), async (client) => {
       const dRes = await client.query('SELECT * FROM donor_profiles WHERE user_id = $1 FOR UPDATE', [donorId]);
       if (dRes.rowCount === 0) throw new NotFoundException('Donor not found');
       const dRow = dRes.rows[0];

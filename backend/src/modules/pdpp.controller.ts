@@ -17,13 +17,14 @@ export class PdppController {
     @Inject(PdppService) private readonly pdpp: PdppService,
   ) {}
 
-  private async runExportForUser(userId: string) {
+  private async runExportForUser(userId: string, role: string) {
+    const ctx = { userId, role };
     const [uRes, dRes, aRes, sRes, cRes] = await Promise.all([
       this.db.query(
         'SELECT id, full_name, email, phone, role, preferred_locale, preferred_calendar, created_at FROM users WHERE id = $1',
         [userId],
       ),
-      this.db.query('SELECT * FROM donor_profiles WHERE user_id = $1', [userId]),
+      this.db.queryWithContext(ctx, 'SELECT * FROM donor_profiles WHERE user_id = $1', [userId]),
       this.db.query('SELECT * FROM appointments WHERE donor_id = $1 ORDER BY scheduled_at DESC', [userId]),
       this.db.query('SELECT * FROM donor_screenings WHERE donor_id = $1 ORDER BY created_at DESC', [userId]),
       this.db.query('SELECT * FROM pdpp_consents WHERE user_id = $1 ORDER BY granted_at DESC', [userId]),
@@ -67,7 +68,7 @@ export class PdppController {
   }
 
   private async runErasureForUser(userId: string, role: string) {
-    return this.db.withTransaction(async (client) => {
+    return this.db.withSecurityContext({ userId, role }, async (client) => {
       const uRes = await client.query('SELECT id, phone, role FROM users WHERE id = $1 FOR UPDATE', [userId]);
       if (uRes.rowCount === 0) throw new NotFoundException('User not found');
       const anonTag = crypto.randomBytes(6).toString('hex');
@@ -100,7 +101,7 @@ export class PdppController {
   @Get('me/export')
   async exportMe(@Req() req: Request) {
     const user = await this.auth.authenticateRequest(req);
-    return this.runExportForUser(user.id);
+    return this.runExportForUser(user.id, user.role);
   }
 
   @Post('me/delete')
@@ -115,7 +116,7 @@ export class PdppController {
   @HttpCode(200)
   async exportAlias(@Req() req: Request) {
     const user = await this.auth.authenticateRequest(req);
-    return this.runExportForUser(user.id);
+    return this.runExportForUser(user.id, user.role);
   }
 
   @Post('delete')

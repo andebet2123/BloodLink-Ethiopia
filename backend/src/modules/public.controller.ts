@@ -96,21 +96,8 @@ export class PublicController {
   @Get('public/overview')
   async getOverview() {
     const [statsRes, stockRes, campaignsRes, facilitiesRes, settings] = await Promise.all([
-      this.db.query(
-        `SELECT
-           (SELECT COUNT(*)::int FROM facilities WHERE deleted_at IS NULL AND is_active = TRUE) AS "facilitiesCount",
-           (SELECT COUNT(*)::int FROM mobile_drives WHERE status IN ('PLANNED', 'ACTIVE')) AS "activeCampaignsCount",
-           (SELECT COUNT(*)::int FROM blood_units WHERE status = 'AVAILABLE' AND tti_overall_status = 'NEGATIVE' AND expires_at > NOW()) AS "availableUnitsCount",
-           (SELECT COUNT(*)::int FROM donor_profiles WHERE blood_type_verified = TRUE AND anonymised_at IS NULL) AS "verifiedDonorsCount",
-           (SELECT COUNT(*)::int FROM blood_requests WHERE status NOT IN ('FULFILLED', 'CANCELLED')) AS "openRequestsCount",
-           (SELECT COALESCE(SUM(total_verified_donations), 0)::int FROM donor_profiles) AS "totalVerifiedDonations"`,
-      ),
-      this.db.query(
-        `SELECT blood_type, COUNT(*)::int AS cnt
-         FROM blood_units
-         WHERE status = 'AVAILABLE' AND tti_overall_status = 'NEGATIVE' AND expires_at > NOW()
-         GROUP BY blood_type`,
-      ),
+      this.db.query('SELECT * FROM get_public_overview_counts()'),
+      this.db.query('SELECT blood_type, cnt FROM get_public_stock_by_type()'),
       this.getCampaigns(),
       this.getFacilities(),
       this.loadPublicSettings(),

@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import type pg from 'pg';
 import { EligibilityService } from '../core/eligibility.mjs';
 import { hasPermission } from '../core/auth-and-security.mjs';
-import { DatabaseService } from '../infrastructure/database.service.js';
+import { DatabaseService, toDbSecurityContext } from '../infrastructure/database.service.js';
 import { AuthGuardService, type AuthUser } from '../infrastructure/auth-guard.service.js';
 import { EventsService } from '../infrastructure/events.service.js';
 
@@ -295,7 +295,7 @@ export class SyncController {
       }
 
       try {
-        const itemResult = await this.db.withTransaction(async (client) => {
+        const itemResult = await this.db.withSecurityContext(toDbSecurityContext(actor), async (client) => {
           // Serialize concurrent retries on the same idempotencyKey!
           await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [idempotencyKey]);
           const existing = await client.query(
