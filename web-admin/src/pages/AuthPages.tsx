@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { getDashboardPathForRole, useApp } from '../context/AppContext';
 import { apiRequest } from '../api/client';
 import { useToast } from '../components/ToastContext';
+import { PasswordInput } from '../components/PasswordInput';
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
 
 export const LoginPage: React.FC = () => {
-  const { t, locale, navigate, loginWithPassword, loginWithOtp } = useApp();
+  const { t, locale, navigate, loginWithPassword, loginWithOtp, loginWithGoogle } = useApp();
   const { showToast } = useToast();
   const [mode, setMode] = useState<'password' | 'otp'>('password');
   const [identifier, setIdentifier] = useState('');
@@ -108,7 +110,7 @@ export const LoginPage: React.FC = () => {
             </div>
             <div className="field">
               <label htmlFor="login-pw">{locale === 'am' ? 'የይለፍ ቃል' : 'Password'}</label>
-              <input id="login-pw" type="password" className="input" value={password} onChange={(e) => setPassword(e.target.value)} required />
+              <PasswordInput id="login-pw" locale={locale} value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
             </div>
             {showMfa ? (
               <div className="field">
@@ -142,6 +144,34 @@ export const LoginPage: React.FC = () => {
             <button type="submit" className="btn btn-primary" disabled={loading}>{loading ? t.loading : t.navLogin}</button>
           </form>
         )}
+        <GoogleSignInButton
+          locale={locale}
+          text="continue_with"
+          disabled={loading}
+          onCredential={async (idToken) => {
+            setError(null);
+            setLoading(true);
+            try {
+              const user = await loginWithGoogle(idToken, {
+                mfaCode: mfaCode.trim() || undefined,
+                preferredLocale: locale,
+              });
+              showToast({
+                type: 'success',
+                title: locale === 'am' ? 'እንኳን ደህና መጡ!' : 'Welcome back!',
+                message: `${user.fullName} (${user.role.replace(/_/g, ' ')})`,
+              });
+              navigate(getDashboardPathForRole(user.role));
+            } catch (err: any) {
+              if (/mfa/i.test(String(err.message || ''))) setShowMfa(true);
+              setError(err.message);
+              showToast({ type: 'error', message: err.message });
+            } finally {
+              setLoading(false);
+            }
+          }}
+          onError={(msg) => setError(msg)}
+        />
         </div>
       </div>
     </div>
@@ -149,7 +179,7 @@ export const LoginPage: React.FC = () => {
 };
 
 export const RegisterPage: React.FC = () => {
-  const { t, locale, navigate, registerAccount } = useApp();
+  const { t, locale, navigate, registerAccount, loginWithGoogle } = useApp();
   const { showToast } = useToast();
   const [form, setForm] = useState({
     fullName: '',
@@ -159,19 +189,164 @@ export const RegisterPage: React.FC = () => {
     role: 'DONOR',
     selfReportedBloodType: 'UNKNOWN',
   });
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [resendSeconds, setResendSeconds] = useState(0);
+  const [verifiedPhone, setVerifiedPhone] = useState<string | null>(null);
+  const [verificationToken, setVerificationToken] = useState<string | null>(null);
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpVerifying, setOtpVerifying] = useState(false);
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [otpInfo, setOtpInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const isPhoneVerified = Boolean(verificationToken && verifiedPhone && verifiedPhone === form.phone.trim());
+
+  useEffect(() => {
+    if (resendSeconds <= 0) return undefined;
+    const timer = window.setInterval(() => {
+      setResendSeconds((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendSeconds]);
+
+  const resetPhoneVerification = () => {
+    setOtpCode('');
+    setOtpSent(false);
+    setVerifiedPhone(null);
+    setVerificationToken(null);
+    setOtpError(null);
+    setOtpInfo(null);
+  };
+
+  const handlePhoneChange = (nextPhone: string) => {
+    setForm((prev) => ({ ...prev, phone: nextPhone }));
+    if (verificationToken || otpSent || otpCode) {
+      resetPhoneVerification();
+    }
+  };
+
+  const handleSendOtp = async () => {
+    setOtpError(null);
+    setOtpInfo(null);
+    setError(null);
+    const cleaned = form.phone.trim();
+    if (!cleaned || cleaned === '+2519' || cleaned === '+2517') {
+      setOtpError(
+        locale === 'am'
+          ? 'ትክክለኛ የኢትዮጵያ ስልክ ቁጥር (+2519XXXXXXXX ወይም +2517XXXXXXXX) ያስገቡ።'
+          : 'Enter a valid Ethiopian phone number (+2519XXXXXXXX or +2517XXXXXXXX).',
+      );
+      return;
+    }
+    setOtpSending(true);
+    try {
+      const res = await apiRequest('/auth/otp/request', {
+        method: 'POST',
+        body: JSON.stringify({ phone: cleaned, purpose: 'REGISTER', locale }),
+      });
+      if (res.phone && res.phone !== form.phone) {
+        setForm((prev) => ({ ...prev, phone: String(res.phone) }));
+      }
+      setOtpSent(true);
+      setVerifiedPhone(null);
+      setVerificationToken(null);
+      setOtpCode('');
+      setResendSeconds(Number(res.resendAfterSeconds || 60));
+      if (res.deliveryStatus === 'MOCK_NOT_SENT' && res.devOtp) {
+        setOtpInfo(
+          locale === 'am'
+            ? `የልማት ሁነታ (SMS ወደ እውነተኛ ስልክ አልተላከም)። የሙከራ ኮድ፡ ${res.devOtp}`
+            : `Development mode (no real SMS sent). Test code: ${res.devOtp}`,
+        );
+      } else {
+        setOtpInfo(
+          locale === 'am'
+            ? 'ባለ 6 አሃዝ የማረጋገጫ ኮድ በSMS ተልኳል። እስከ 5 ደቂቃ ያገለግላል።'
+            : 'A 6-digit verification code has been sent via SMS. It expires in 5 minutes.',
+        );
+      }
+    } catch (err: any) {
+      const msg = err?.message || (locale === 'am' ? 'ኮድ መላክ አልተቻለም።' : 'Unable to send verification code.');
+      setOtpError(msg);
+      const retryMatch = /wait (\d+)s/i.exec(String(msg));
+      if (retryMatch) {
+        setResendSeconds(Number(retryMatch[1]));
+      }
+      showToast({ type: 'error', message: msg });
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    setOtpError(null);
+    setOtpInfo(null);
+    const cleanedOtp = otpCode.trim();
+    if (!/^\d{6}$/.test(cleanedOtp)) {
+      setOtpError(locale === 'am' ? 'ባለ 6 አሃዝ ኮድ ያስገቡ።' : 'Enter the 6-digit numeric verification code.');
+      return;
+    }
+    setOtpVerifying(true);
+    try {
+      const res = await apiRequest('/auth/register/otp/verify', {
+        method: 'POST',
+        body: JSON.stringify({ phone: form.phone.trim(), otp: cleanedOtp }),
+      });
+      setVerifiedPhone(String(res.phone || form.phone.trim()));
+      if (res.phone && res.phone !== form.phone) {
+        setForm((prev) => ({ ...prev, phone: String(res.phone) }));
+      }
+      setVerificationToken(String(res.verificationToken));
+      setOtpInfo(
+        locale === 'am'
+          ? 'ስልክ ቁጥርዎ በተሳካ ሁኔታ ተረጋግጧል። አሁን መለያዎን መፍጠር ይችላሉ።'
+          : 'Phone number verified. You can now create your account.',
+      );
+      showToast({
+        type: 'success',
+        message: locale === 'am' ? 'ስልክ ቁጥርዎ ተረጋግጧል!' : 'Phone number verified!',
+      });
+    } catch (err: any) {
+      const msg = err?.message || (locale === 'am' ? 'ኮዱ ትክክል አይደለም።' : 'Invalid verification code.');
+      setOtpError(msg);
+      setVerificationToken(null);
+      setVerifiedPhone(null);
+      showToast({ type: 'error', message: msg });
+    } finally {
+      setOtpVerifying(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!isPhoneVerified || !verificationToken) {
+      const msg = locale === 'am'
+        ? 'መለያ ከመፍጠርዎ በፊት ስልክ ቁጥርዎን በSMS OTP ያረጋግጡ።'
+        : 'Please verify your phone number via SMS OTP before creating an account.';
+      setError(msg);
+      showToast({ type: 'error', message: msg });
+      return;
+    }
+    if (form.password !== confirmPassword) {
+      const msg = locale === 'am' ? 'የይለፍ ቃሎቹ አይመሳሰሉም።' : 'Passwords do not match.';
+      setError(msg);
+      showToast({ type: 'error', message: msg });
+      return;
+    }
     setLoading(true);
     try {
-      const user = await registerAccount(form);
+      const user = await registerAccount({ ...form, phoneVerificationToken: verificationToken });
       showToast({ type: 'success', message: locale === 'am' ? 'መለያዎ በተሳካ ሁኔታ ተፈጥሯል!' : 'Account created successfully!' });
       navigate(getDashboardPathForRole(user.role));
     } catch (err: any) {
       setError(err.message);
+      if (/phone verification|otp/i.test(String(err.message || ''))) {
+        resetPhoneVerification();
+      }
       showToast({ type: 'error', message: err.message });
     } finally {
       setLoading(false);
@@ -208,8 +383,75 @@ export const RegisterPage: React.FC = () => {
             <input id="reg-email" type="email" className="input" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
           </div>
           <div className="field">
-            <label htmlFor="reg-phone">{locale === 'am' ? 'ስልክ ቁጥር' : 'Phone (+2519/7...)'}</label>
-            <input id="reg-phone" className="input" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} required />
+            <label htmlFor="reg-phone">{locale === 'am' ? 'ስልክ ቁጥር (+251)' : 'Ethiopian Phone (+2519 / +2517)'}</label>
+            <div className="otp-verify-row">
+              <input
+                id="reg-phone"
+                className="input"
+                type="tel"
+                inputMode="tel"
+                value={form.phone}
+                onChange={(e) => handlePhoneChange(e.target.value)}
+                readOnly={isPhoneVerified}
+                placeholder="+251911234567"
+                required
+              />
+              {isPhoneVerified ? (
+                <button type="button" className="btn btn-sm" onClick={resetPhoneVerification}>
+                  {locale === 'am' ? 'ስልክ ቀይር' : 'Change phone'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-outline-primary btn-sm"
+                  disabled={otpSending || resendSeconds > 0}
+                  onClick={handleSendOtp}
+                >
+                  {otpSending
+                    ? (locale === 'am' ? 'በመላክ ላይ...' : 'Sending...')
+                    : resendSeconds > 0
+                      ? (locale === 'am' ? `እንደገና ላክ (${resendSeconds}ሰ)` : `Resend (${resendSeconds}s)`)
+                      : otpSent
+                        ? (locale === 'am' ? 'ኮድ እንደገና ላክ' : 'Resend OTP')
+                        : (locale === 'am' ? 'ኮድ ላክ (SMS)' : 'Send OTP')}
+                </button>
+              )}
+            </div>
+            <div className="otp-verify-box" aria-live="polite">
+              {isPhoneVerified && (
+                <span className="otp-verified-badge" role="status">
+                  {locale === 'am' ? `✓ ተረጋግጧል፡ ${verifiedPhone}` : `✓ Phone verified: ${verifiedPhone}`}
+                </span>
+              )}
+              {otpError && <div className="alert alert-danger" role="alert">{otpError}</div>}
+              {otpInfo && !isPhoneVerified && <div className="alert alert-info" role="status">{otpInfo}</div>}
+              {otpSent && !isPhoneVerified && (
+                <div className="otp-verify-row" style={{ marginTop: '0.5rem' }}>
+                  <input
+                    id="reg-otp"
+                    className="input otp-input"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder={locale === 'am' ? 'ባለ 6 አሃዝ ኮድ' : '6-digit code'}
+                    aria-label={locale === 'am' ? 'የSMS ማረጋገጫ ኮድ' : 'SMS verification code'}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={otpVerifying || otpCode.length !== 6}
+                    onClick={handleVerifyOtp}
+                  >
+                    {otpVerifying
+                      ? (locale === 'am' ? 'በማረጋገጥ ላይ...' : 'Verifying...')
+                      : (locale === 'am' ? 'ኮድ አረጋግጥ' : 'Verify Code')}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
           <div className="field">
             <label htmlFor="reg-role">{t.roleLabel}</label>
@@ -231,10 +473,47 @@ export const RegisterPage: React.FC = () => {
           )}
           <div className="field">
             <label htmlFor="reg-pw">{locale === 'am' ? 'የይለፍ ቃል (ቢያንስ 8 ፊደላት)' : 'Password (min 8 chars)'}</label>
-            <input id="reg-pw" type="password" className="input" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required minLength={8} />
+            <PasswordInput id="reg-pw" locale={locale} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required minLength={8} autoComplete="new-password" />
           </div>
-          <button type="submit" className="btn btn-primary" disabled={loading}>{loading ? t.loading : t.navRegister}</button>
+          <div className="field">
+            <label htmlFor="reg-pw-confirm">{locale === 'am' ? 'የይለፍ ቃል ያረጋግጡ' : 'Confirm Password'}</label>
+            <PasswordInput id="reg-pw-confirm" locale={locale} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required minLength={8} autoComplete="new-password" />
+            {confirmPassword && form.password !== confirmPassword && (
+              <span className="text-small" style={{ color: 'var(--color-danger)' }} role="alert">
+                {locale === 'am' ? 'የይለፍ ቃሎቹ አይመሳሰሉም።' : 'Passwords do not match.'}
+              </span>
+            )}
+          </div>
+          <button type="submit" className="btn btn-primary" disabled={loading || !isPhoneVerified}>
+            {loading ? t.loading : t.navRegister}
+          </button>
         </form>
+        <GoogleSignInButton
+          locale={locale}
+          text="continue_with"
+          disabled={loading}
+          onCredential={async (idToken) => {
+            setError(null);
+            setLoading(true);
+            try {
+              const user = await loginWithGoogle(idToken, {
+                role: form.role,
+                preferredLocale: locale,
+              });
+              showToast({
+                type: 'success',
+                message: locale === 'am' ? 'በGoogle በተሳካ ሁኔታ ገብተዋል!' : 'Signed in with Google!',
+              });
+              navigate(getDashboardPathForRole(user.role));
+            } catch (err: any) {
+              setError(err.message);
+              showToast({ type: 'error', message: err.message });
+            } finally {
+              setLoading(false);
+            }
+          }}
+          onError={(msg) => setError(msg)}
+        />
         </div>
       </div>
     </div>
@@ -327,7 +606,7 @@ export const ResetPasswordPage: React.FC = () => {
             </div>
             <div className="field">
               <label htmlFor="rp-pw">New Password</label>
-              <input id="rp-pw" type="password" className="input" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required minLength={8} />
+              <PasswordInput id="rp-pw" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required minLength={8} autoComplete="new-password" />
             </div>
             <button type="submit" className="btn btn-primary">{t.resetTitle}</button>
           </form>

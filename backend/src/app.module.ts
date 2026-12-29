@@ -21,6 +21,8 @@ import { DatabaseService } from './infrastructure/database.service.js';
 import { RedisService } from './infrastructure/redis.service.js';
 import { AuthGuardService } from './infrastructure/auth-guard.service.js';
 import { EventsService } from './infrastructure/events.service.js';
+import { SmsService } from './infrastructure/sms.service.js';
+import { GoogleAuthService } from './infrastructure/google-auth.service.js';
 
 @Module({
   controllers: [
@@ -55,6 +57,8 @@ import { EventsService } from './infrastructure/events.service.js';
     RedisService,
     AuthGuardService,
     EventsService,
+    SmsService,
+    GoogleAuthService,
   ],
 })
 export class AppModule {}

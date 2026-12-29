@@ -537,6 +537,7 @@ class _ProfileAndAuthViewState extends State<ProfileAndAuthView> {
   final _idCtrl = TextEditingController(text: 'donor@bloodlink.et');
   final _pwCtrl = TextEditingController();
   bool _useOtp = false;
+  bool _obscurePassword = true;
   bool _busy = false;
   String? _statusMsg;
 
@@ -689,9 +690,19 @@ class _ProfileAndAuthViewState extends State<ProfileAndAuthView> {
                   const SizedBox(height: 10),
                   TextField(
                     controller: _pwCtrl,
-                    obscureText: true,
+                    obscureText: _obscurePassword,
                     decoration: InputDecoration(
                       labelText: isAm ? 'የይለፍ ቃል' : 'Password',
+                      suffixIcon: IconButton(
+                        tooltip: _obscurePassword
+                            ? (isAm ? 'የይለፍ ቃል አሳይ' : 'Show password')
+                            : (isAm ? 'የይለፍ ቃል ደብቅ' : 'Hide password'),
+                        onPressed: () => setState(
+                            () => _obscurePassword = !_obscurePassword),
+                        icon: Icon(_obscurePassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined),
+                      ),
                     ),
                   ),
                 ],

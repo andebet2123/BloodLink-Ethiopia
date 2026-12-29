@@ -142,8 +142,25 @@ export function hasPermission(role, permission) {
   return perms.includes('*') || perms.includes(permission);
 }
 
+export function normalizeEthiopianPhone(phone) {
+  const cleaned = String(phone || '').trim().replace(/[\s\-()]/g, '');
+  if (/^\+251[79][0-9]{8}$/.test(cleaned)) return cleaned;
+  if (/^251[79][0-9]{8}$/.test(cleaned)) return `+${cleaned}`;
+  if (/^0[79][0-9]{8}$/.test(cleaned)) return `+251${cleaned.slice(1)}`;
+  return cleaned;
+}
+
 export function isValidEthiopianPhone(phone) {
   return /^\+251[79][0-9]{8}$/.test(String(phone || ''));
+}
+
+export function timingSafeHexEqual(a, b) {
+  const sa = String(a || '');
+  const sb = String(b || '');
+  if (!sa || !sb || sa.length !== sb.length || !/^[a-f0-9]+$/i.test(sa) || !/^[a-f0-9]+$/i.test(sb)) {
+    return false;
+  }
+  return crypto.timingSafeEqual(Buffer.from(sa, 'hex'), Buffer.from(sb, 'hex'));
 }
 
 function base64UrlEncode(input) {

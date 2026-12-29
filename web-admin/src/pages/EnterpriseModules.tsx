@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { apiRequest, getStoredTokens } from '../api/client';
+import { API_BASE_URL, apiRequest, getStoredTokens } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { formatDisplayDate } from '../utils/ethiopianCalendar';
 import { EmptyState, ErrorState, LoadingState, StatusBadge } from '../components/UiPrimitives';
@@ -415,17 +415,25 @@ export const PaymentsModule: React.FC<{ role: string }> = ({ role }) => {
   };
 
   const exportCsv = async () => {
-    const { accessToken } = getStoredTokens();
-    const res = await fetch('/api/v1/reports/export?type=payments&format=csv', {
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-    });
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `bloodlink-payments-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    try {
+      const { accessToken } = getStoredTokens();
+      const res = await fetch(`${API_BASE_URL}/reports/export?type=payments&format=csv`, {
+        credentials: 'include',
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      });
+      if (!res.ok) throw new Error(`Export failed (${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `bloodlink-payments-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e: any) {
+      showToast({ type: 'error', message: e.message });
+    }
   };
 
   return (

@@ -28,9 +28,9 @@ export function sanitizeUserRow(u: Record<string, any>): AuthUser {
   const role = String(u.role || 'DONOR');
   return {
     id: String(u.id),
-    fullName: String(u.full_name || u.phone),
+    fullName: String(u.full_name || u.email || u.phone || 'BloodLink User'),
     email: u.email ? String(u.email) : null,
-    phone: String(u.phone),
+    phone: u.phone ? String(u.phone) : '',
     role,
     facilityId: u.facility_id ? String(u.facility_id) : null,
     assignedFacilityIds: Array.isArray(u.assigned_facility_ids) ? u.assigned_facility_ids.map(String) : [],

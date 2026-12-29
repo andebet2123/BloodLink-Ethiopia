@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/api_client.dart';
+import 'core/google_auth_service.dart';
 import 'core/app_theme.dart';
 import 'core/background_sync_service.dart';
 import 'core/ethiopian_calendar.dart';
@@ -181,6 +182,7 @@ class _BloodLinkAppState extends State<BloodLinkApp>
   }
 
   void _logout() {
+    BloodLinkGoogleAuthService().signOut();
     _apiClient.clearSession();
     setState(() => _view = _AppView.home);
   }

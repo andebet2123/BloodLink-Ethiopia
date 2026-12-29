@@ -223,4 +223,119 @@ void main() {
     );
     expect(find.text('Enter your full name.'), findsOneWidget);
   });
+
+  testWidgets('Login password is hidden by default and toggles Show/Hide',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const BloodLinkApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('EN'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Open navigation menu'));
+    await tester.pumpAndSettle();
+    final drawerLogin = find.descendant(
+      of: find.byType(Drawer),
+      matching: find.text('Login'),
+    );
+    await tester.scrollUntilVisible(
+      drawerLogin,
+      120,
+      scrollable: find.descendant(
+          of: find.byType(Drawer), matching: find.byType(Scrollable)),
+    );
+    await tester.ensureVisible(drawerLogin);
+    await tester.pumpAndSettle();
+    await tester.tap(drawerLogin);
+    await tester.pumpAndSettle();
+
+    final pwEditable = find.byType(EditableText).last;
+    expect(tester.widget<EditableText>(pwEditable).obscureText, isTrue);
+
+    await tester.tap(find.byTooltip('Show password'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(pwEditable).obscureText, isFalse);
+
+    await tester.tap(find.byTooltip('Hide password'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(pwEditable).obscureText, isTrue);
+  });
+
+  testWidgets(
+      'Register password and confirm password toggle independently and validate match',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const BloodLinkApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('EN'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Register'));
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Abebe Bikila');
+    await tester.enterText(fields.at(1), '+251911223344');
+    await tester.enterText(fields.at(2), 'abebe@example.org');
+
+    final pwField = find.widgetWithText(TextFormField, 'Password');
+    final confirmField = find.widgetWithText(TextFormField, 'Confirm Password');
+    await tester.scrollUntilVisible(
+      confirmField,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    // Both hidden by default
+    expect(
+      tester.widget<EditableText>(find.descendant(of: pwField, matching: find.byType(EditableText))).obscureText,
+      isTrue,
+    );
+    expect(
+      tester.widget<EditableText>(find.descendant(of: confirmField, matching: find.byType(EditableText))).obscureText,
+      isTrue,
+    );
+
+    // Toggle only Password — Confirm Password stays hidden
+    await tester.tap(find.descendant(of: pwField, matching: find.byTooltip('Show password')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<EditableText>(find.descendant(of: pwField, matching: find.byType(EditableText))).obscureText,
+      isFalse,
+    );
+    expect(
+      tester.widget<EditableText>(find.descendant(of: confirmField, matching: find.byType(EditableText))).obscureText,
+      isTrue,
+    );
+
+    // Toggle Confirm Password independently
+    await tester.tap(find.descendant(of: confirmField, matching: find.byTooltip('Show password')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<EditableText>(find.descendant(of: confirmField, matching: find.byType(EditableText))).obscureText,
+      isFalse,
+    );
+
+    // Mismatched passwords block submission with clear error
+    await tester.enterText(pwField, 'StrongPass1!');
+    await tester.enterText(confirmField, 'DifferentPass2!');
+    final regBtn = find.text('Register Voluntarily');
+    await tester.scrollUntilVisible(
+      regBtn,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(regBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(regBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('Passwords do not match.'), findsOneWidget);
+
+    // Matching passwords clear mismatch validation
+    await tester.enterText(confirmField, 'StrongPass1!');
+    await tester.tap(regBtn);
+    await tester.pump();
+    expect(find.text('Passwords do not match.'), findsNothing);
+  });
 }

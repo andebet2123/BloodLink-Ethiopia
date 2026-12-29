@@ -22,6 +22,54 @@ export class RequestOtpDto {
   @IsOptional()
   @IsIn(['LOGIN', 'REGISTER', 'STEP_UP'])
   purpose?: string;
+
+  @IsOptional()
+  @IsIn(['am', 'en'])
+  locale?: string;
+}
+
+export class VerifyRegisterOtpDto {
+  @IsString()
+  @MaxLength(20)
+  phone!: string;
+
+  @IsString()
+  @MinLength(6)
+  @MaxLength(6)
+  otp!: string;
+}
+
+export class GoogleAuthDto {
+  @IsString()
+  @MinLength(20)
+  @MaxLength(4096)
+  idToken!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  role?: string;
+
+  @IsOptional()
+  @IsIn(['am', 'en', 'om', 'ti'])
+  preferredLocale?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  deviceId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  mfaCode?: string;
+}
+
+export class LinkGoogleDto {
+  @IsString()
+  @MinLength(20)
+  @MaxLength(4096)
+  idToken!: string;
 }
 
 export class VerifyOtpDto {
@@ -53,6 +101,11 @@ export class RegisterDto {
   @IsString()
   @MaxLength(20)
   phone!: string;
+
+  @IsString()
+  @MinLength(20)
+  @MaxLength(256)
+  phoneVerificationToken!: string;
 
   @IsString()
   @MinLength(8)

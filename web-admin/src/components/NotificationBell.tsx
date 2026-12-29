@@ -55,9 +55,12 @@ export const NotificationBell: React.FC = () => {
 
   const markRead = async (id: string) => {
     try {
-      const res = await apiRequest<{ unreadCount: number }>(`/notifications/${id}/read`, { method: 'PATCH' });
+      const wasUnread = items.some((n) => n.id === id && !n.isRead);
+      const res = await apiRequest<{ unreadCount?: number }>(`/notifications/${id}/read`, { method: 'PATCH' });
       setItems((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
-      setUnreadCount(res.unreadCount);
+      setUnreadCount((prev) =>
+        typeof res?.unreadCount === 'number' ? res.unreadCount : (wasUnread ? Math.max(0, prev - 1) : prev),
+      );
     } catch (err: any) {
       showToast({ type: 'error', message: err.message });
     }

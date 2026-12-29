@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { apiRequest, getStoredTokens } from '../api/client';
+import { API_BASE_URL, apiRequest, getStoredTokens } from '../api/client';
 import { useApp } from '../context/AppContext';
 import { formatDisplayDate } from '../utils/ethiopianCalendar';
 import { AvatarDisplay } from '../components/AvatarDisplay';
@@ -48,7 +48,8 @@ export const ReportsModule: React.FC<{ role: string }> = () => {
       const { accessToken } = getStoredTokens();
       const qs = new URLSearchParams({ type, format: 'csv' });
       if (facilityId) qs.set('facilityId', facilityId);
-      const res = await fetch(`/api/v1/reports/export?${qs.toString()}`, {
+      const res = await fetch(`${API_BASE_URL}/reports/export?${qs.toString()}`, {
+        credentials: 'include',
         headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
       });
       if (!res.ok) throw new Error(`Export failed (${res.status})`);

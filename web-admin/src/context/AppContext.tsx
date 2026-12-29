@@ -62,6 +62,7 @@ interface AppContextValue {
   authLoading: boolean;
   loginWithPassword: (identifier: string, password: string, mfaCode?: string) => Promise<AuthUser>;
   loginWithOtp: (phone: string, otp: string) => Promise<AuthUser>;
+  loginWithGoogle: (idToken: string, opts?: { role?: string; mfaCode?: string; preferredLocale?: string }) => Promise<AuthUser>;
   registerAccount: (payload: Record<string, unknown>) => Promise<AuthUser>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
@@ -159,6 +160,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return data.user as AuthUser;
   };
 
+  const loginWithGoogle = async (
+    idToken: string,
+    opts: { role?: string; mfaCode?: string; preferredLocale?: string } = {},
+  ) => {
+    const data = await apiRequest('/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ idToken, ...opts }),
+    });
+    setStoredTokens(data.accessToken, data.refreshToken);
+    setUser(data.user);
+    return data.user as AuthUser;
+  };
+
   const registerAccount = async (payload: Record<string, unknown>) => {
     const data = await apiRequest('/auth/register', {
       method: 'POST',
@@ -201,6 +215,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         authLoading,
         loginWithPassword,
         loginWithOtp,
+        loginWithGoogle,
         registerAccount,
         logout,
         refreshSession,

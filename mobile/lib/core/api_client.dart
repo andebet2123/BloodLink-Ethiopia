@@ -20,11 +20,15 @@ class BloodLinkApiClient {
   String? refreshToken;
   Map<String, dynamic>? currentUser;
 
+  final http.Client? _httpClient;
+
   BloodLinkApiClient({
     String? baseUrl,
     FlutterSecureStorage? secureStorage,
+    http.Client? httpClient,
   })  : baseUrl = baseUrl ?? defaultBaseUrl,
-        _secureStorage = secureStorage ?? const FlutterSecureStorage();
+        _secureStorage = secureStorage ?? const FlutterSecureStorage(),
+        _httpClient = httpClient;
 
   Future<void> persistTokens() async {
     if (accessToken != null) {
@@ -107,7 +111,40 @@ class BloodLinkApiClient {
     );
     final data = _decodeJsonObject(res);
     if (res.statusCode >= 400) {
-      throw Exception(data['error'] ?? 'Login failed (${res.statusCode})');
+      throw Exception(data['error'] ?? data['message'] ?? 'Login failed (${res.statusCode})');
+    }
+    accessToken = data['accessToken'] as String?;
+    refreshToken = data['refreshToken'] as String?;
+    currentUser = data['user'] as Map<String, dynamic>?;
+    return data;
+  }
+
+  /// Exchanges a native Google-signed ID token with POST /api/v1/auth/google.
+  /// Never sends frontend-supplied email, name, or sub claims — the NestJS backend
+  /// cryptographically verifies the token via `google-auth-library`.
+  Future<Map<String, dynamic>> loginWithGoogle({
+    required String idToken,
+    String role = 'DONOR',
+    String? mfaCode,
+    String preferredLocale = 'am',
+  }) async {
+    final client = _httpClient;
+    final postFn = client != null ? client.post : http.post;
+    final res = await postFn(
+      Uri.parse('$baseUrl/auth/google'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'idToken': idToken,
+        'role': role,
+        'preferredLocale': preferredLocale,
+        if (mfaCode != null && mfaCode.trim().isNotEmpty)
+          'mfaCode': mfaCode.trim(),
+      }),
+    );
+    final data = _decodeJsonObject(res);
+    if (res.statusCode >= 400) {
+      final msg = data['message'] ?? data['error'] ?? 'Google Sign-In failed (${res.statusCode})';
+      throw Exception(msg is List ? msg.join(', ') : msg.toString());
     }
     accessToken = data['accessToken'] as String?;
     refreshToken = data['refreshToken'] as String?;

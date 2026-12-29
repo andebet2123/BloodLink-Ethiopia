@@ -61,6 +61,52 @@ paths:
         '200':
           description: Authenticated with accessToken (900s) and refreshToken (30d)
 
+  /auth/register/otp/verify:
+    post:
+      summary: Verify 6-digit SMS OTP for registration (does not create account yet)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, otp]
+              properties:
+                phone: { type: string, example: "+251911234567" }
+                otp: { type: string, pattern: "^[0-9]{6}$", example: "123456" }
+      responses:
+        '200':
+          description: Returns single-use phone-bound verificationToken (10 min expiry)
+        '401':
+          description: Invalid, expired, or max-attempts-exceeded OTP
+
+  /auth/register:
+    post:
+      summary: Complete public account registration using verified phoneVerificationToken
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fullName, email, phone, password, phoneVerificationToken]
+              properties:
+                fullName: { type: string }
+                email: { type: string, format: email }
+                phone: { type: string, example: "+251911234567" }
+                password: { type: string, minLength: 8 }
+                phoneVerificationToken: { type: string }
+                role: { type: string, enum: [DONOR, REQUESTER, VOLUNTEER] }
+      responses:
+        '201':
+          description: Account created with phone_verified = TRUE and JWT pair issued
+        '401':
+          description: Missing, expired, reused, or mismatched phoneVerificationToken
+        '409':
+          description: Account with email or phone already exists
+
   /auth/refresh:
     post:
       summary: Rotate refresh token and issue new JWT pair

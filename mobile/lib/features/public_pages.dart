@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/app_theme.dart';
+import '../core/google_auth_service.dart';
 import '../core/intent_launcher.dart';
 import '../core/ui_components.dart';
 
@@ -20,6 +21,7 @@ const List<String> kBloodTypes = [
 class LoginPage extends StatefulWidget {
   final bool isAm;
   final BloodLinkApiClient apiClient;
+  final BloodLinkGoogleAuthService? googleAuthService;
   final VoidCallback onAuthSuccess;
   final VoidCallback onGoToRegister;
 
@@ -27,6 +29,7 @@ class LoginPage extends StatefulWidget {
     super.key,
     required this.isAm,
     required this.apiClient,
+    this.googleAuthService,
     required this.onAuthSuccess,
     required this.onGoToRegister,
   });
@@ -40,10 +43,15 @@ class _LoginPageState extends State<LoginPage> {
   final _idCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _otpCtrl = TextEditingController();
+  final _mfaCtrl = TextEditingController();
+  late final BloodLinkGoogleAuthService _googleAuth =
+      widget.googleAuthService ?? BloodLinkGoogleAuthService();
   bool _useOtp = false;
   bool _otpSent = false;
+  bool _showMfa = false;
   bool _obscurePassword = true;
   bool _busy = false;
+  bool _googleBusy = false;
   String? _statusMsg;
   bool _isError = false;
 
@@ -52,7 +60,45 @@ class _LoginPageState extends State<LoginPage> {
     _idCtrl.dispose();
     _passwordCtrl.dispose();
     _otpCtrl.dispose();
+    _mfaCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _signInWithGoogle({bool forceAccountPicker = false}) async {
+    setState(() {
+      _googleBusy = true;
+      _statusMsg = null;
+      _isError = false;
+    });
+    try {
+      final idToken = await _googleAuth.requestIdToken(
+        forceAccountPicker: forceAccountPicker,
+        isAm: widget.isAm,
+      );
+      if (idToken == null) {
+        // User cancelled cleanly; do not show an error banner.
+        return;
+      }
+      await widget.apiClient.loginWithGoogle(
+        idToken: idToken,
+        role: 'DONOR',
+        mfaCode: _mfaCtrl.text.trim().isNotEmpty ? _mfaCtrl.text.trim() : null,
+        preferredLocale: widget.isAm ? 'am' : 'en',
+      );
+      await widget.apiClient.persistTokens();
+      widget.onAuthSuccess();
+    } catch (err) {
+      final msg = err.toString().replaceFirst('Exception: ', '');
+      setState(() {
+        _isError = true;
+        _statusMsg = msg;
+        if (msg.toLowerCase().contains('mfa')) {
+          _showMfa = true;
+        }
+      });
+    } finally {
+      if (mounted) setState(() => _googleBusy = false);
+    }
   }
 
   Future<void> _submit() async {
@@ -280,9 +326,22 @@ class _LoginPageState extends State<LoginPage> {
                           ),
                         ),
                       ],
+                      if (_showMfa) ...[
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _mfaCtrl,
+                          keyboardType: TextInputType.text,
+                          decoration: InputDecoration(
+                            labelText: isAm
+                                ? 'የMFA / የመመለሻ ኮድ'
+                                : 'Authenticator (MFA) or Recovery Code',
+                            prefixIcon: const Icon(Icons.security_outlined),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 16),
                       FilledButton.icon(
-                        onPressed: _busy ? null : _submit,
+                        onPressed: (_busy || _googleBusy) ? null : _submit,
                         icon: _busy
                             ? const SizedBox(
                                 width: 16,
@@ -300,6 +359,15 @@ class _LoginPageState extends State<LoginPage> {
                                   : (isAm ? 'OTP ላክ' : 'Send OTP'))
                               : (isAm ? 'ግባ' : 'Sign In'),
                         ),
+                      ),
+                      const SizedBox(height: 12),
+                      _GoogleSignInSection(
+                        isAm: isAm,
+                        busy: _googleBusy,
+                        disabled: _busy,
+                        onPressed: () => _signInWithGoogle(),
+                        onSwitchAccount: () =>
+                            _signInWithGoogle(forceAccountPicker: true),
                       ),
                       const SizedBox(height: 12),
                       TextButton(
@@ -326,6 +394,7 @@ class _LoginPageState extends State<LoginPage> {
 class RegisterPage extends StatefulWidget {
   final bool isAm;
   final BloodLinkApiClient apiClient;
+  final BloodLinkGoogleAuthService? googleAuthService;
   final VoidCallback onAuthSuccess;
   final VoidCallback onGoToLogin;
 
@@ -333,6 +402,7 @@ class RegisterPage extends StatefulWidget {
     super.key,
     required this.isAm,
     required this.apiClient,
+    this.googleAuthService,
     required this.onAuthSuccess,
     required this.onGoToLogin,
   });
@@ -348,10 +418,42 @@ class _RegisterPageState extends State<RegisterPage> {
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _confirmCtrl = TextEditingController();
+  late final BloodLinkGoogleAuthService _googleAuth =
+      widget.googleAuthService ?? BloodLinkGoogleAuthService();
   String _selectedBloodType = 'O+';
   bool _obscurePassword = true;
+  bool _obscureConfirmPassword = true;
   bool _busy = false;
+  bool _googleBusy = false;
   String? _errorMsg;
+
+  Future<void> _registerWithGoogle({bool forceAccountPicker = false}) async {
+    setState(() {
+      _googleBusy = true;
+      _errorMsg = null;
+    });
+    try {
+      final idToken = await _googleAuth.requestIdToken(
+        forceAccountPicker: forceAccountPicker,
+        isAm: widget.isAm,
+      );
+      if (idToken == null) return;
+      // Public registration strictly sends DONOR role only.
+      await widget.apiClient.loginWithGoogle(
+        idToken: idToken,
+        role: 'DONOR',
+        preferredLocale: widget.isAm ? 'am' : 'en',
+      );
+      await widget.apiClient.persistTokens();
+      widget.onAuthSuccess();
+    } catch (err) {
+      setState(() {
+        _errorMsg = err.toString().replaceFirst('Exception: ', '');
+      });
+    } finally {
+      if (mounted) setState(() => _googleBusy = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -504,6 +606,9 @@ class _RegisterPageState extends State<RegisterPage> {
                       labelText: isAm ? 'የይለፍ ቃል' : 'Password',
                       prefixIcon: const Icon(Icons.lock_outline),
                       suffixIcon: IconButton(
+                        tooltip: _obscurePassword
+                            ? (isAm ? 'የይለፍ ቃል አሳይ' : 'Show password')
+                            : (isAm ? 'የይለፍ ቃል ደብቅ' : 'Hide password'),
                         onPressed: () => setState(
                             () => _obscurePassword = !_obscurePassword),
                         icon: Icon(_obscurePassword
@@ -520,10 +625,20 @@ class _RegisterPageState extends State<RegisterPage> {
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _confirmCtrl,
-                    obscureText: _obscurePassword,
+                    obscureText: _obscureConfirmPassword,
                     decoration: InputDecoration(
                       labelText: isAm ? 'የይለፍ ቃል ያረጋግጡ' : 'Confirm Password',
                       prefixIcon: const Icon(Icons.verified_outlined),
+                      suffixIcon: IconButton(
+                        tooltip: _obscureConfirmPassword
+                            ? (isAm ? 'የይለፍ ቃል አሳይ' : 'Show password')
+                            : (isAm ? 'የይለፍ ቃል ደብቅ' : 'Hide password'),
+                        onPressed: () => setState(() =>
+                            _obscureConfirmPassword = !_obscureConfirmPassword),
+                        icon: Icon(_obscureConfirmPassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined),
+                      ),
                     ),
                     validator: (val) => val != _passwordCtrl.text
                         ? (isAm
@@ -551,7 +666,7 @@ class _RegisterPageState extends State<RegisterPage> {
                   ],
                   const SizedBox(height: 16),
                   FilledButton.icon(
-                    onPressed: _busy ? null : _submit,
+                    onPressed: (_busy || _googleBusy) ? null : _submit,
                     icon: _busy
                         ? const SizedBox(
                             width: 16,
@@ -562,6 +677,15 @@ class _RegisterPageState extends State<RegisterPage> {
                         : const Icon(Icons.check_circle_outline),
                     label:
                         Text(isAm ? 'በፈቃደኝነት ተመዝገብ' : 'Register Voluntarily'),
+                  ),
+                  const SizedBox(height: 12),
+                  _GoogleSignInSection(
+                    isAm: isAm,
+                    busy: _googleBusy,
+                    disabled: _busy,
+                    onPressed: () => _registerWithGoogle(),
+                    onSwitchAccount: () =>
+                        _registerWithGoogle(forceAccountPicker: true),
                   ),
                   const SizedBox(height: 8),
                   TextButton(
@@ -574,6 +698,73 @@ class _RegisterPageState extends State<RegisterPage> {
                   ),
                 ],
               ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Reusable Material 3 Google Sign-In button with account-switching support.
+class _GoogleSignInSection extends StatelessWidget {
+  final bool isAm;
+  final bool busy;
+  final bool disabled;
+  final VoidCallback onPressed;
+  final VoidCallback onSwitchAccount;
+
+  const _GoogleSignInSection({
+    required this.isAm,
+    required this.busy,
+    required this.disabled,
+    required this.onPressed,
+    required this.onSwitchAccount,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Expanded(child: Divider()),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Text(
+                isAm ? 'ወይም' : 'OR',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const Expanded(child: Divider()),
+          ],
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: (busy || disabled) ? null : onPressed,
+          icon: busy
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.g_mobiledata, size: 24),
+          label: Text(
+            isAm ? 'በGoogle ይቀጥሉ' : 'Continue with Google',
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: (busy || disabled) ? null : onSwitchAccount,
+            child: Text(
+              isAm ? 'የGoogle መለያ ቀይር' : 'Switch Google account',
+              style: theme.textTheme.labelSmall,
             ),
           ),
         ),
